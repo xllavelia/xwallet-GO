@@ -225,42 +225,42 @@ func ComputeBuildStats(installed map[string]ComponentDef, wires []WireRow) Build
 	switch {
 	case s.InstalledCount == 0:
 		s.Status = "empty"
-		s.Issues = append(s.Issues, "The chassis is empty. Install a backplane first.")
+		s.Issues = append(s.Issues, "Шасси пустое. Сначала установите материнскую плату.")
 	case !hasBoard:
 		s.Status = "offline"
-		s.Issues = append(s.Issues, "No backplane installed.")
+		s.Issues = append(s.Issues, "Материнская плата не установлена.")
 	case !hasPSU:
 		s.Status = "offline"
-		s.Issues = append(s.Issues, "No power supply installed.")
+		s.Issues = append(s.Issues, "Блок питания не установлен.")
 	case onlineCompute <= 0:
 		s.Status = "idle"
-		s.Issues = append(s.Issues, "No compute module is online. Install a processor and connect its cables.")
+		s.Issues = append(s.Issues, "Нет работающего вычислителя. Установите процессор и подключите кабели.")
 	case s.Temperature > 95:
 		s.Status = "critical"
-		s.Issues = append(s.Issues, "Temperature is critical. Add cooling or remove load.")
+		s.Issues = append(s.Issues, "Критическая температура. Добавьте охлаждение или снизьте нагрузку.")
 	case s.PowerRatio < 0.5:
 		s.Status = "critical"
-		s.Issues = append(s.Issues, "Power supply is heavily overloaded.")
+		s.Issues = append(s.Issues, "Блок питания сильно перегружен.")
 	case s.Temperature > 80:
 		s.Status = "throttled"
-		s.Issues = append(s.Issues, "Thermal throttling is reducing compute.")
+		s.Issues = append(s.Issues, "Перегрев снижает производительность.")
 	case s.PowerRatio < 0.9:
 		s.Status = "throttled"
-		s.Issues = append(s.Issues, "Power supply is near its limit.")
+		s.Issues = append(s.Issues, "Блок питания близок к пределу.")
 	case s.Stability < 45:
 		s.Status = "unstable"
-		s.Issues = append(s.Issues, "The bus is unstable. Check cables and grounding.")
+		s.Issues = append(s.Issues, "Шина нестабильна. Проверьте кабели и заземление.")
 	default:
 		s.Status = "online"
 	}
 	if s.MissingPower > 0 {
-		s.Issues = append(s.Issues, fmt.Sprintf("%d component(s) are missing a power cable.", s.MissingPower))
+		s.Issues = append(s.Issues, fmt.Sprintf("%d компонент(ов) без кабеля питания.", s.MissingPower))
 	}
 	if s.MissingData > 0 {
-		s.Issues = append(s.Issues, fmt.Sprintf("%d component(s) are missing a data cable.", s.MissingData))
+		s.Issues = append(s.Issues, fmt.Sprintf("%d компонент(ов) без кабеля данных.", s.MissingData))
 	}
 	if s.WiringQuality > 0 && s.WiringQuality < 0.6 {
-		s.Issues = append(s.Issues, "Cable quality is low. Better cables improve stability.")
+		s.Issues = append(s.Issues, "Низкое качество кабелей. Кабели лучше повысят стабильность.")
 	}
 
 	// Round the public numbers for a clean JSON payload.

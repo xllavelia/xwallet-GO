@@ -262,6 +262,17 @@ func GetState(ctx context.Context, pool *pgxpool.Pool, userID int) (StateRespons
 		return StateResponse{}, err
 	}
 
+	// Пустые срезы должны уходить как [], а не null: фронтенд читает .length.
+	if invDTO == nil {
+		invDTO = []InventoryDTO{}
+	}
+	if wireDTO == nil {
+		wireDTO = []WireDTO{}
+	}
+	if build == nil {
+		build = []BuildEntry{}
+	}
+
 	return StateResponse{
 		Profile: ProfileDTO{
 			NordBalance: p.Balance, LifetimeEarned: p.LifetimeEarned,

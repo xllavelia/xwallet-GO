@@ -16,18 +16,18 @@ import (
 )
 
 var (
-	ErrUnknownComponent = errors.New("unknown component")
-	ErrNotOwned         = errors.New("component not owned")
-	ErrSlotOccupied     = errors.New("slot is occupied")
-	ErrSlotEmpty        = errors.New("slot is empty")
-	ErrIncompatible     = errors.New("component does not fit this slot")
-	ErrBoardRequired    = errors.New("install a backplane first")
-	ErrPortNotFound     = errors.New("port does not exist")
-	ErrPortOccupied     = errors.New("port already has a cable")
-	ErrInvalidWire      = errors.New("these ports cannot be connected")
-	ErrNoCable          = errors.New("buy a cable first")
-	ErrInsufficientNord = errors.New("not enough NORD")
-	ErrMinExchange      = errors.New("minimum exchange is 10 NORD")
+	ErrUnknownComponent  = errors.New("неизвестный компонент")
+	ErrNotOwned          = errors.New("компонента нет в инвентаре")
+	ErrSlotOccupied      = errors.New("слот занят")
+	ErrSlotEmpty         = errors.New("слот пуст")
+	ErrIncompatible      = errors.New("деталь не подходит к этому слоту")
+	ErrBoardRequired     = errors.New("сначала установите материнскую плату")
+	ErrPortNotFound      = errors.New("порт не найден")
+	ErrPortOccupied      = errors.New("порт уже занят кабелем")
+	ErrInvalidWire       = errors.New("эти порты нельзя соединить")
+	ErrNoCable           = errors.New("сначала купите кабель")
+	ErrInsufficientNord  = errors.New("недостаточно NORD")
+	ErrMinExchange       = errors.New("минимум обмена — 10 NORD")
 	ErrInsufficientFunds = wallet_sql.ErrInsufficientBalanceTx
 )
 
@@ -142,10 +142,12 @@ func SellComponent(ctx context.Context, pool *pgxpool.Pool, userID int, componen
 	if owned < qty {
 		return ErrNotOwned
 	}
-	if _, err := tx.Exec(ctx, `
-		UPDATE nord_inventory SET qty = qty - $1 WHERE user_id = $2 AND component_id = $3;
-		DELETE FROM nord_inventory WHERE user_id = $2 AND component_id = $3 AND qty <= 0;
-	`, qty, userID, componentID); err != nil {
+	// Две отдельные команды: pgx в extended-протоколе не принимает
+	// несколько SQL-запросов в одном Exec с параметрами.
+	if _, err := tx.Exec(ctx, `UPDATE nord_inventory SET qty = qty - $1 WHERE user_id = $2 AND component_id = $3;`, qty, userID, componentID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM nord_inventory WHERE user_id = $1 AND component_id = $2 AND qty <= 0;`, userID, componentID); err != nil {
 		return err
 	}
 	if err := adjustWalletTx(ctx, tx, userID, def.Price*SellRefundRatio*float64(qty)); err != nil {
@@ -209,10 +211,11 @@ func InstallComponent(ctx context.Context, pool *pgxpool.Pool, userID int, slotI
 	if _, err := tx.Exec(ctx, `INSERT INTO nord_build (user_id, slot_id, component_id) VALUES ($1, $2, $3);`, userID, slotID, componentID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `
-		UPDATE nord_inventory SET qty = qty - 1 WHERE user_id = $1 AND component_id = $2;
-		DELETE FROM nord_inventory WHERE user_id = $1 AND component_id = $2 AND qty <= 0;
-	`, userID, componentID); err != nil {
+	// См. комментарий в SellComponent: по одной команде на Exec.
+	if _, err := tx.Exec(ctx, `UPDATE nord_inventory SET qty = qty - 1 WHERE user_id = $1 AND component_id = $2;`, userID, componentID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM nord_inventory WHERE user_id = $1 AND component_id = $2 AND qty <= 0;`, userID, componentID); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {

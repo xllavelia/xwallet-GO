@@ -1,4 +1,4 @@
-package nord_http
+﻿package nord_http
 
 import (
 	"encoding/json"
@@ -34,7 +34,7 @@ func writeJSONError(w http.ResponseWriter, status int, msg string) {
 func mapActionError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, wallet_sql.ErrInsufficientBalanceTx):
-		writeJSONError(w, http.StatusBadRequest, "insufficient balance")
+		writeJSONError(w, http.StatusBadRequest, "недостаточно средств")
 	case errors.Is(err, nord_sql.ErrUnknownComponent), errors.Is(err, nord_sql.ErrNotOwned),
 		errors.Is(err, nord_sql.ErrSlotOccupied), errors.Is(err, nord_sql.ErrSlotEmpty),
 		errors.Is(err, nord_sql.ErrIncompatible), errors.Is(err, nord_sql.ErrBoardRequired),
@@ -43,15 +43,15 @@ func mapActionError(w http.ResponseWriter, err error) {
 		errors.Is(err, nord_sql.ErrMinExchange):
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, nord_sql.ErrPortNotFound):
-		writeJSONError(w, http.StatusNotFound, "port not found")
+		writeJSONError(w, http.StatusNotFound, "порт не найден")
 	default:
-		writeJSONError(w, http.StatusInternalServerError, "internal error")
+		writeJSONError(w, http.StatusInternalServerError, "внутренняя ошибка")
 	}
 }
 
 func decodeBody(w http.ResponseWriter, r *http.Request, dst any) bool {
 	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
-		writeJSONError(w, http.StatusBadRequest, "invalid body")
+		writeJSONError(w, http.StatusBadRequest, "неверные данные")
 		return false
 	}
 	return true
@@ -62,7 +62,7 @@ func StateHandler(pool *pgxpool.Pool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		userID, ok := getUserID(r, pool)
 		if !ok {
-			writeJSONError(w, http.StatusUnauthorized, "unauthorized")
+			writeJSONError(w, http.StatusUnauthorized, "требуется авторизация")
 			return
 		}
 		state, err := nord_sql.GetState(r.Context(), pool, userID)
@@ -79,12 +79,12 @@ func StateHandler(pool *pgxpool.Pool) http.HandlerFunc {
 func BuyHandler(pool *pgxpool.Pool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
-			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+			writeJSONError(w, http.StatusMethodNotAllowed, "метод не разрешён")
 			return
 		}
 		userID, ok := getUserID(r, pool)
 		if !ok {
-			writeJSONError(w, http.StatusUnauthorized, "unauthorized")
+			writeJSONError(w, http.StatusUnauthorized, "требуется авторизация")
 			return
 		}
 		var body struct {
@@ -106,12 +106,12 @@ func BuyHandler(pool *pgxpool.Pool) http.HandlerFunc {
 func SellHandler(pool *pgxpool.Pool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
-			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+			writeJSONError(w, http.StatusMethodNotAllowed, "метод не разрешён")
 			return
 		}
 		userID, ok := getUserID(r, pool)
 		if !ok {
-			writeJSONError(w, http.StatusUnauthorized, "unauthorized")
+			writeJSONError(w, http.StatusUnauthorized, "требуется авторизация")
 			return
 		}
 		var body struct {
@@ -133,12 +133,12 @@ func SellHandler(pool *pgxpool.Pool) http.HandlerFunc {
 func InstallHandler(pool *pgxpool.Pool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
-			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+			writeJSONError(w, http.StatusMethodNotAllowed, "метод не разрешён")
 			return
 		}
 		userID, ok := getUserID(r, pool)
 		if !ok {
-			writeJSONError(w, http.StatusUnauthorized, "unauthorized")
+			writeJSONError(w, http.StatusUnauthorized, "требуется авторизация")
 			return
 		}
 		var body struct {
@@ -160,12 +160,12 @@ func InstallHandler(pool *pgxpool.Pool) http.HandlerFunc {
 func RemoveHandler(pool *pgxpool.Pool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
-			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+			writeJSONError(w, http.StatusMethodNotAllowed, "метод не разрешён")
 			return
 		}
 		userID, ok := getUserID(r, pool)
 		if !ok {
-			writeJSONError(w, http.StatusUnauthorized, "unauthorized")
+			writeJSONError(w, http.StatusUnauthorized, "требуется авторизация")
 			return
 		}
 		var body struct {
@@ -186,12 +186,12 @@ func RemoveHandler(pool *pgxpool.Pool) http.HandlerFunc {
 func ConnectHandler(pool *pgxpool.Pool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
-			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+			writeJSONError(w, http.StatusMethodNotAllowed, "метод не разрешён")
 			return
 		}
 		userID, ok := getUserID(r, pool)
 		if !ok {
-			writeJSONError(w, http.StatusUnauthorized, "unauthorized")
+			writeJSONError(w, http.StatusUnauthorized, "требуется авторизация")
 			return
 		}
 		var body struct {
@@ -213,12 +213,12 @@ func ConnectHandler(pool *pgxpool.Pool) http.HandlerFunc {
 func DisconnectHandler(pool *pgxpool.Pool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
-			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+			writeJSONError(w, http.StatusMethodNotAllowed, "метод не разрешён")
 			return
 		}
 		userID, ok := getUserID(r, pool)
 		if !ok {
-			writeJSONError(w, http.StatusUnauthorized, "unauthorized")
+			writeJSONError(w, http.StatusUnauthorized, "требуется авторизация")
 			return
 		}
 		var body struct {
@@ -236,16 +236,16 @@ func DisconnectHandler(pool *pgxpool.Pool) http.HandlerFunc {
 	}
 }
 
-// POST /nord/exchange  { amount } → { usd }
+// POST /nord/exchange  { amount } в†’ { usd }
 func ExchangeHandler(pool *pgxpool.Pool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
-			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+			writeJSONError(w, http.StatusMethodNotAllowed, "метод не разрешён")
 			return
 		}
 		userID, ok := getUserID(r, pool)
 		if !ok {
-			writeJSONError(w, http.StatusUnauthorized, "unauthorized")
+			writeJSONError(w, http.StatusUnauthorized, "требуется авторизация")
 			return
 		}
 		var body struct {
@@ -263,3 +263,4 @@ func ExchangeHandler(pool *pgxpool.Pool) http.HandlerFunc {
 		json.NewEncoder(w).Encode(map[string]float64{"usd": usd})
 	}
 }
+

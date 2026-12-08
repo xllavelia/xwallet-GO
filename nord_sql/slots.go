@@ -17,22 +17,22 @@ type SlotDef struct {
 }
 
 var Slots = []SlotDef{
-	{ID: "board.main", Family: "board", Label: "Backplane", Order: 8},
-	{ID: "compute.0", Family: "compute", Label: "Compute 0", Order: 4},
-	{ID: "compute.1", Family: "compute", Label: "Compute 1", Order: 5},
-	{ID: "memory.0", Family: "memory", Label: "Memory 0", Order: 6},
-	{ID: "memory.1", Family: "memory", Label: "Memory 1", Order: 7},
-	{ID: "memory.2", Family: "memory", Label: "Memory 2", Order: 9},
-	{ID: "memory.3", Family: "memory", Label: "Memory 3", Order: 10},
-	{ID: "storage.0", Family: "storage", Label: "Storage 0", Order: 11},
-	{ID: "storage.1", Family: "storage", Label: "Storage 1", Order: 12},
-	{ID: "power.0", Family: "power", Label: "Power bay", Order: 13},
-	{ID: "cooling.0", Family: "cooling", Label: "Cooling 0", Order: 2},
-	{ID: "cooling.1", Family: "cooling", Label: "Cooling 1", Order: 3},
-	{ID: "controller.0", Family: "controller", Label: "Controller", Order: 14},
-	{ID: "addon.0", Family: "addon", Label: "Add-on 0", Order: 15},
-	{ID: "addon.1", Family: "addon", Label: "Add-on 1", Order: 16},
-	{ID: "module.0", Family: "module", Label: "Connector", Order: 17},
+	{ID: "board.main", Family: "board", Label: "Материнская плата", Order: 8},
+	{ID: "compute.0", Family: "compute", Label: "Вычислитель 0", Order: 4},
+	{ID: "compute.1", Family: "compute", Label: "Вычислитель 1", Order: 5},
+	{ID: "memory.0", Family: "memory", Label: "Память 0", Order: 6},
+	{ID: "memory.1", Family: "memory", Label: "Память 1", Order: 7},
+	{ID: "memory.2", Family: "memory", Label: "Память 2", Order: 9},
+	{ID: "memory.3", Family: "memory", Label: "Память 3", Order: 10},
+	{ID: "storage.0", Family: "storage", Label: "Накопитель 0", Order: 11},
+	{ID: "storage.1", Family: "storage", Label: "Накопитель 1", Order: 12},
+	{ID: "power.0", Family: "power", Label: "Отсек питания", Order: 13},
+	{ID: "cooling.0", Family: "cooling", Label: "Охлаждение 0", Order: 2},
+	{ID: "cooling.1", Family: "cooling", Label: "Охлаждение 1", Order: 3},
+	{ID: "controller.0", Family: "controller", Label: "Контроллер", Order: 14},
+	{ID: "addon.0", Family: "addon", Label: "Доп. плата 0", Order: 15},
+	{ID: "addon.1", Family: "addon", Label: "Доп. плата 1", Order: 16},
+	{ID: "module.0", Family: "module", Label: "Разъём", Order: 17},
 }
 
 var slotIndex = func() map[string]SlotDef {
