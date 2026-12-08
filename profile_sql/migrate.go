@@ -69,7 +69,6 @@ ALTER TABLE user_profiles ADD COLUMN IF NOT EXISTS nft_showcase JSONB NOT NULL D
 ALTER TABLE user_profiles DROP CONSTRAINT IF EXISTS user_profiles_theme_id_fkey;
 ALTER TABLE user_profiles DROP CONSTRAINT IF EXISTS user_profiles_emblem_id_fkey;
 ALTER TABLE user_profiles DROP CONSTRAINT IF EXISTS user_profiles_pattern_id_fkey;
-ALTER TABLE user_cosmetics DROP CONSTRAINT IF EXISTS user_cosmetics_cosmetic_id_fkey;
 CREATE TABLE IF NOT EXISTS user_cosmetics (
  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
  cosmetic_id TEXT NOT NULL REFERENCES profile_cosmetic_catalog(id),
@@ -78,6 +77,9 @@ CREATE TABLE IF NOT EXISTS user_cosmetics (
  PRIMARY KEY (user_id, cosmetic_id),
  CHECK (cosmetic_id NOT IN ('card-xlavelia','card-wave'))
 );
+-- Старый внешний ключ мешает обновлять каталог дизайнов. Дропаем ПОСЛЕ создания
+-- таблицы: на чистой базе ALTER до CREATE падал с "relation does not exist".
+ALTER TABLE user_cosmetics DROP CONSTRAINT IF EXISTS user_cosmetics_cosmetic_id_fkey;
 CREATE TABLE IF NOT EXISTS community_friendships (
  user_low INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
  user_high INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

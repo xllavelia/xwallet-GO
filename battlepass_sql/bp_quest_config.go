@@ -148,6 +148,8 @@ var BPDailyQuests = []BPQuestTemplate{
 	{ID: "daily_rewards_daily", Title: "Забрать %s ежедневных наград", Metric: "daily_rewards_claimed", Mode: "count", Min: 1, Max: 1, Step: 1, Unit: "count"},
 	{ID: "empire_upgrades_daily", Title: "Улучшить объекты Empire %s раз", Metric: "empire_upgrades", Mode: "count", Min: 1, Max: 3, Step: 1, Unit: "count"},
 	{ID: "mining_upgrades_daily", Title: "Улучшить серверы Mining %s раз", Metric: "mining_upgrades", Mode: "count", Min: 1, Max: 2, Step: 1, Unit: "count"},
+	{ID: "nord_income_daily", Title: "Заработать %s в NORD", Metric: "nord_income_usd", Mode: "sum", Min: 1, Max: 5, Step: 1, Unit: "usd"},
+	{ID: "nord_install_daily", Title: "Установить %s компонентов NORD", Metric: "nord_components_installed", Mode: "count", Min: 1, Max: 3, Step: 1, Unit: "count"},
 }
 
 var BPDailyPaidQuests = []BPQuestTemplate{
@@ -157,6 +159,7 @@ var BPDailyPaidQuests = []BPQuestTemplate{
 	{ID: "tickets_paid", Title: "Открыть %s билетов", Metric: "tickets_opened", Mode: "count", Min: 10, Max: 15, Step: 1, Unit: "count"},
 	{ID: "market_volume_paid", Title: "Наторговать %s на Рынке", Metric: "market_volume_usd", Mode: "sum", Min: 150, Max: 300, Step: 50, Unit: "usd"},
 	{ID: "pixel_safe_paid", Title: "Открыть %s безопасных клеток в Pixel", Metric: "pixel_safe_cells", Mode: "count", Min: 12, Max: 20, Step: 2, Unit: "count"},
+	{ID: "nord_efficiency_paid", Title: "Довести эффективность NORD до %s", Metric: "nord_efficiency", Mode: "max", Min: 70, Max: 85, Step: 5, Unit: "count"},
 }
 
 var BPWeeklyQuests = []BPQuestTemplate{
@@ -175,6 +178,8 @@ var BPWeeklyQuests = []BPQuestTemplate{
 	{ID: "empire_income_weekly", Title: "Заработать %s в Empire", Metric: "empire_income_usd", Mode: "sum", Min: 40, Max: 100, Step: 20, Unit: "usd"},
 	{ID: "mining_income_weekly", Title: "Заработать %s в Mining", Metric: "mining_income_usd", Mode: "sum", Min: 40, Max: 100, Step: 20, Unit: "usd"},
 	{ID: "slots_profit_weekly", Title: "Выиграть %s прибыли в Slots", Metric: "slots_profit_usd", Mode: "sum", Min: 50, Max: 150, Step: 25, Unit: "usd"},
+	{ID: "nord_wire_weekly", Title: "Подключить %s кабелей в NORD", Metric: "nord_cables_connected", Mode: "count", Min: 2, Max: 6, Step: 1, Unit: "count"},
+	{ID: "nord_buy_weekly", Title: "Купить %s компонентов NORD", Metric: "nord_components_bought", Mode: "count", Min: 2, Max: 5, Step: 1, Unit: "count"},
 }
 
 var BPWeeklyPaidQuests = []BPQuestTemplate{
@@ -182,6 +187,7 @@ var BPWeeklyPaidQuests = []BPQuestTemplate{
 	{ID: "slots_diamonds_weekly", Title: "Поймать %s Diamond в Slots", Metric: "slots_diamonds", Mode: "count", Min: 1, Max: 1, Step: 1, Unit: "count"},
 	{ID: "pixel_safe_weekly_paid", Title: "Открыть %s безопасных клеток в Pixel", Metric: "pixel_safe_cells", Mode: "count", Min: 50, Max: 70, Step: 10, Unit: "count"},
 	{ID: "rocket_cashout_weekly_paid", Title: "Забрать кэшаут на %s в Rocket", Metric: "rocket_cashout_x", Mode: "max", Min: 5, Max: 7, Step: 1, Unit: "x"},
+	{ID: "nord_efficiency_weekly_paid", Title: "Довести эффективность NORD до %s", Metric: "nord_efficiency", Mode: "max", Min: 80, Max: 92, Step: 4, Unit: "count"},
 }
 
 var BPMonthlyQuests = []BPQuestTemplate{
@@ -195,6 +201,8 @@ var BPMonthlyQuests = []BPQuestTemplate{
 	{ID: "empire_build_monthly", Title: "Построить %s зданий Empire", Metric: "empire_buildings_built", Mode: "count", Min: 3, Max: 3, Step: 1, Unit: "count"},
 	{ID: "mining_income_monthly", Title: "Заработать %s в Mining", Metric: "mining_income_usd", Mode: "sum", Min: 300, Max: 300, Step: 1, Unit: "usd"},
 	{ID: "empire_income_monthly", Title: "Заработать %s в Empire", Metric: "empire_income_usd", Mode: "sum", Min: 300, Max: 300, Step: 1, Unit: "usd"},
+	{ID: "nord_income_monthly", Title: "Заработать %s в NORD", Metric: "nord_income_usd", Mode: "sum", Min: 50, Max: 50, Step: 1, Unit: "usd"},
+	{ID: "nord_boots_monthly", Title: "Запустить NORD %s раз", Metric: "nord_boots", Mode: "count", Min: 10, Max: 10, Step: 1, Unit: "count"},
 }
 
 var BPMonthlyPaidQuests = []BPQuestTemplate{
@@ -203,4 +211,5 @@ var BPMonthlyPaidQuests = []BPQuestTemplate{
 	{ID: "pixel_safe_monthly_paid", Title: "Открыть %s безопасных клеток в Pixel", Metric: "pixel_safe_cells", Mode: "count", Min: 400, Max: 400, Step: 1, Unit: "count"},
 	{ID: "mining_power_monthly_paid", Title: "Заработать %s Mining Power", Metric: "mining_power_gained", Mode: "sum", Min: 2000, Max: 2000, Step: 1, Unit: "power"},
 	{ID: "empire_income_monthly_paid", Title: "Заработать %s в Empire", Metric: "empire_income_usd", Mode: "sum", Min: 500, Max: 500, Step: 1, Unit: "usd"},
+	{ID: "nord_compute_monthly_paid", Title: "Достичь %s вычислительной мощности NORD", Metric: "nord_compute", Mode: "max", Min: 800, Max: 800, Step: 1, Unit: "power"},
 }

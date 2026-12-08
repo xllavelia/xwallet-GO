@@ -31,6 +31,8 @@ import (
 	"xwallet-server/mining_sql"
 	"xwallet-server/nft_http"
 	"xwallet-server/nft_sql"
+	"xwallet-server/nord_http"
+	"xwallet-server/nord_sql"
 	"xwallet-server/p2p_http"
 	"xwallet-server/p2p_sql"
 	"xwallet-server/pixel_engine"
@@ -249,6 +251,10 @@ func main() {
 		log.Fatal("profile/community schema migration: ", err)
 	}
 
+	if err := nord_sql.MigrateNordSchema(ctx, pool); err != nil {
+		log.Fatal("nord schema migration: ", err)
+	}
+
 	log.Println("all tables ready")
 
 	adminExists, err := users_sql.PlayerIDExists(ctx, pool, "000001")
@@ -401,6 +407,16 @@ func main() {
 	http.HandleFunc("/empire/action", auth_http.WithCORS(auth_http.RequireAuth(pool, empire_http.ActionHandler(pool))))
 	http.HandleFunc("/slots/state", auth_http.WithCORS(auth_http.RequireAuth(pool, slots_http.StateHandler(pool))))
 	http.HandleFunc("/slots/action", auth_http.WithCORS(auth_http.RequireAuth(pool, slots_http.ActionHandler(pool))))
+
+	http.HandleFunc("/nord/state", auth_http.WithCORS(auth_http.RequireAuth(pool, nord_http.StateHandler(pool))))
+	http.HandleFunc("/nord/shop/buy", auth_http.WithCORS(auth_http.RequireAuth(pool, nord_http.BuyHandler(pool))))
+	http.HandleFunc("/nord/shop/sell", auth_http.WithCORS(auth_http.RequireAuth(pool, nord_http.SellHandler(pool))))
+	http.HandleFunc("/nord/build/install", auth_http.WithCORS(auth_http.RequireAuth(pool, nord_http.InstallHandler(pool))))
+	http.HandleFunc("/nord/build/remove", auth_http.WithCORS(auth_http.RequireAuth(pool, nord_http.RemoveHandler(pool))))
+	http.HandleFunc("/nord/wire/connect", auth_http.WithCORS(auth_http.RequireAuth(pool, nord_http.ConnectHandler(pool))))
+	http.HandleFunc("/nord/wire/disconnect", auth_http.WithCORS(auth_http.RequireAuth(pool, nord_http.DisconnectHandler(pool))))
+	http.HandleFunc("/nord/exchange", auth_http.WithCORS(auth_http.RequireAuth(pool, nord_http.ExchangeHandler(pool))))
+
 	http.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("ok"))
 	})

@@ -97,6 +97,13 @@ func ClaimLevel(ctx context.Context, pool *pgxpool.Pool, userID int, activeTier 
 			`, userID, comp.Label); err != nil {
 				return ClaimResult{}, err
 			}
+		case "nord":
+			if NordGrantHook == nil {
+				return ClaimResult{}, ErrNordGrantUnavailable
+			}
+			if err := NordGrantHook(ctx, tx, userID, comp.ComponentID); err != nil {
+				return ClaimResult{}, err
+			}
 		}
 	}
 
