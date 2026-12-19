@@ -1,4 +1,4 @@
-package main
+﻿package main
 
 import (
 	"context"
@@ -58,6 +58,8 @@ import (
 	"xwallet-server/savings_http"
 	"xwallet-server/savings_sql"
 	"xwallet-server/slots_http"
+	"xwallet-server/blackjack_http"
+	"xwallet-server/blackjack_sql"
 	"xwallet-server/slots_sql"
 	"xwallet-server/stockoracle"
 	"xwallet-server/stocks_http"
@@ -246,6 +248,9 @@ func main() {
 	if err := slots_sql.MigrateSlotsSchema(ctx, pool); err != nil {
 		log.Fatal("slots migrate: ", err)
 	}
+	if err := blackjack_sql.MigrateBlackjackSchema(ctx, pool); err != nil {
+		log.Fatal("blackjack migrate: ", err)
+	}
 
 	if err := profile_sql.MigrateSchema(ctx, pool); err != nil {
 		log.Fatal("profile/community schema migration: ", err)
@@ -407,6 +412,9 @@ func main() {
 	http.HandleFunc("/empire/action", auth_http.WithCORS(auth_http.RequireAuth(pool, empire_http.ActionHandler(pool))))
 	http.HandleFunc("/slots/state", auth_http.WithCORS(auth_http.RequireAuth(pool, slots_http.StateHandler(pool))))
 	http.HandleFunc("/slots/action", auth_http.WithCORS(auth_http.RequireAuth(pool, slots_http.ActionHandler(pool))))
+	http.HandleFunc("/blackjack/state", auth_http.WithCORS(auth_http.RequireAuth(pool, blackjack_http.StateHandler(pool))))
+	http.HandleFunc("/blackjack/deal", auth_http.WithCORS(auth_http.RequireAuth(pool, blackjack_http.DealHandler(pool))))
+	http.HandleFunc("/blackjack/action", auth_http.WithCORS(auth_http.RequireAuth(pool, blackjack_http.ActionHandler(pool))))
 
 	http.HandleFunc("/nord/state", auth_http.WithCORS(auth_http.RequireAuth(pool, nord_http.StateHandler(pool))))
 	http.HandleFunc("/nord/shop/buy", auth_http.WithCORS(auth_http.RequireAuth(pool, nord_http.BuyHandler(pool))))
@@ -443,3 +451,4 @@ func main() {
 	log.Println("Auth server running on :" + port)
 	log.Fatal(http.ListenAndServe(":"+port, nil))
 }
+

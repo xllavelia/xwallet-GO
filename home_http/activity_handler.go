@@ -1,4 +1,4 @@
-package home_http
+﻿package home_http
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"xwallet-server/auth_http"
+	"xwallet-server/blackjack_sql"
 	"xwallet-server/battlepass_sql"
 	"xwallet-server/nft_sql"
 	"xwallet-server/rewards_sql"
@@ -120,7 +121,7 @@ func loadActivity(ctx context.Context, tx pgx.Tx, userID int) (activityResponse,
 	response := newActivityResponse()
 	for _, load := range []func(context.Context, pgx.Tx, int, *activityResponse) error{
 		loadDailyActivity, loadBattlepassActivity, loadCaseActivity, loadQuestActivity,
-		loadTicketActivity, loadBetActivity, loadSlotsActivity, loadMarketActivity, loadVoucherActivity,
+		loadTicketActivity, loadBetActivity, loadSlotsActivity, loadBlackjackActivity, loadMarketActivity, loadVoucherActivity,
 		loadNftActivity,
 	} {
 		if err := load(ctx, tx, userID, &response); err != nil {
@@ -740,4 +741,90 @@ func loadNftActivity(ctx context.Context, tx pgx.Tx, userID int, response *activ
 		return err
 	}
 	return nil
+}
+
+
+func loadBlackjackActivity(ctx context.Context, tx pgx.Tx, userID int, response *activityResponse) error {
+	return activityRows(ctx, tx, userID, `
+		SELECT id, total_wagered::float8, total_payout::float8, dealer_cards_json, hands_json, funding_kind, created_at, finished_at
+		FROM blackjack_rounds
+		WHERE user_id = $1 AND status = 'finished'
+		ORDER BY id DESC
+		LIMIT 300;
+	`, func(rows pgx.Rows) error {
+		var id int64
+		var wagered, payout float64
+		var dealerRaw, handsRaw []byte
+		var fundingKind string
+		var createdAt time.Time
+		var finishedAt *time.Time
+		if err := rows.Scan(&id, &wagered, &payout, &dealerRaw, &handsRaw, &fundingKind, &createdAt, &finishedAt); err != nil {
+			return err
+		}
+		at := createdAt
+		if finishedAt != nil {
+			at = *finishedAt
+		}
+		net := math.Round((payout-wagered)*100) / 100
+
+		var hands []blackjack_sql.Hand
+		_ = json.Unmarshal(handsRaw, &hands)
+		var dealer []blackjack_sql.Card
+		_ = json.Unmarshal(dealerRaw, &dealer)
+		dealerScore, _ := blackjack_sql.HandScore(dealer)
+
+		result := "Push"
+		kind := "push"
+		if len(hands) == 1 {
+			switch hands[0].Status {
+			case "blackjack":
+				result = "Blackjack"
+				kind = "win"
+			case "win":
+				result = "Win"
+				kind = "win"
+			case "bust":
+				result = "Bust"
+				kind = "loss"
+			case "surrender":
+				result = "Surrender"
+				kind = "loss"
+			case "push":
+				result = "Push"
+				kind = "push"
+			default:
+				result = "Lose"
+				kind = "loss"
+			}
+		} else if net > 0 {
+			result = "Win"
+			kind = "win"
+		} else if net < 0 {
+			result = "Lose"
+			kind = "loss"
+		}
+
+		title := "Black Jack · " + result
+		facts := []activityFact{
+			activityFactFor("Game", "Black Jack"),
+			activityFactFor("Result", result),
+			activityFactFor("Bet", fmt.Sprintf("$%.2f", wagered)),
+			activityFactFor("Payout", fmt.Sprintf("$%.2f", payout)),
+			activityFactFor("Dealer", strconv.Itoa(dealerScore)),
+			activityFactFor("Hands", strconv.Itoa(len(hands))),
+			activityFactFor("Source", fundingKind),
+			activityFactFor("Round ID", strconv.FormatInt(id, 10)),
+		}
+		response.Events = append(response.Events, makeActivityEvent(
+			fmt.Sprintf("blackjack:%d", id),
+			"blackjack",
+			kind,
+			title,
+			"USD",
+			net,
+			at,
+			facts...,
+		))
+		return nil
+	})
 }
