@@ -133,6 +133,14 @@ func combinations5(cards []Card) [][]Card {
 	return result
 }
 
+// encodeScore produces a mathematically strict base-15 positional score.
+// Category occupies the highest digit, guaranteeing a higher hand category
+// strictly beats every lower category (never overflowing or overlapping).
+func encodeScore(cat, r1, r2, r3, r4, r5 int) int64 {
+	const base int64 = 15
+	return (((((int64(cat)*base+int64(r1))*base+int64(r2))*base+int64(r3))*base+int64(r4))*base + int64(r5))
+}
+
 // Evaluate5 evaluates exactly 5 cards and produces a canonical score
 func Evaluate5(cards []Card) HandEvaluation {
 	if len(cards) != 5 {
@@ -147,14 +155,12 @@ func Evaluate5(cards []Card) HandEvaluation {
 	})
 
 	vals := make([]int, 5)
-	suits := make([]string, 5)
-	rankCounts := make(map[int]int)
 	suitCounts := make(map[string]int)
+	rankCounts := make(map[int]int)
 
 	for i, c := range sorted {
 		v := rankToValue(c.Rank)
 		vals[i] = v
-		suits[i] = c.Suit
 		rankCounts[v]++
 		suitCounts[c.Suit]++
 	}
@@ -167,19 +173,18 @@ func Evaluate5(cards []Card) HandEvaluation {
 		}
 	}
 
-	// Check straight
+	// Check straight (including A-2-3-4-5 wheel)
 	isStraight := false
 	straightHigh := 0
 	if vals[0]-1 == vals[1] && vals[1]-1 == vals[2] && vals[2]-1 == vals[3] && vals[3]-1 == vals[4] {
 		isStraight = true
 		straightHigh = vals[0]
 	} else if vals[0] == 14 && vals[1] == 5 && vals[2] == 4 && vals[3] == 3 && vals[4] == 2 {
-		// Ace-low straight (A-2-3-4-5, wheel)
 		isStraight = true
 		straightHigh = 5
 	}
 
-	// Group ranks by frequency
+	// Group ranks by frequency desc, then value desc
 	type freqGroup struct {
 		val   int
 		count int
@@ -196,49 +201,41 @@ func Evaluate5(cards []Card) HandEvaluation {
 	})
 
 	cat := HighCard
-	var score int64 = 0
+	var score int64
 
-	if isFlush && isStraight {
+	switch {
+	case isFlush && isStraight:
 		if straightHigh == 14 {
 			cat = RoyalFlush
-			score = int64(RoyalFlush)*10000000000 + 14
+			score = encodeScore(RoyalFlush, 14, 0, 0, 0, 0)
 		} else {
 			cat = StraightFlush
-			score = int64(StraightFlush)*10000000000 + int64(straightHigh)
+			score = encodeScore(StraightFlush, straightHigh, 0, 0, 0, 0)
 		}
-	} else if groups[0].count == 4 {
+	case groups[0].count == 4:
 		cat = FourOfAKind
-		score = int64(FourOfAKind)*10000000000 + int64(groups[0].val)*1000000 + int64(groups[1].val)
-	} else if groups[0].count == 3 && groups[1].count == 2 {
+		score = encodeScore(FourOfAKind, groups[0].val, groups[1].val, 0, 0, 0)
+	case groups[0].count == 3 && groups[1].count == 2:
 		cat = FullHouse
-		score = int64(FullHouse)*10000000000 + int64(groups[0].val)*1000000 + int64(groups[1].val)
-	} else if isFlush {
+		score = encodeScore(FullHouse, groups[0].val, groups[1].val, 0, 0, 0)
+	case isFlush:
 		cat = Flush
-		score = int64(Flush) * 10000000000
-		for _, v := range vals {
-			score = score*15 + int64(v)
-		}
-	} else if isStraight {
+		score = encodeScore(Flush, vals[0], vals[1], vals[2], vals[3], vals[4])
+	case isStraight:
 		cat = Straight
-		score = int64(Straight)*10000000000 + int64(straightHigh)
-	} else if groups[0].count == 3 {
+		score = encodeScore(Straight, straightHigh, 0, 0, 0, 0)
+	case groups[0].count == 3:
 		cat = ThreeOfAKind
-		score = int64(ThreeOfAKind)*10000000000 + int64(groups[0].val)*1000000 + int64(groups[1].val)*100 + int64(groups[2].val)
-	} else if groups[0].count == 2 && groups[1].count == 2 {
+		score = encodeScore(ThreeOfAKind, groups[0].val, groups[1].val, groups[2].val, 0, 0)
+	case groups[0].count == 2 && groups[1].count == 2:
 		cat = TwoPair
-		score = int64(TwoPair)*10000000000 + int64(groups[0].val)*1000000 + int64(groups[1].val)*10000 + int64(groups[2].val)
-	} else if groups[0].count == 2 {
+		score = encodeScore(TwoPair, groups[0].val, groups[1].val, groups[2].val, 0, 0)
+	case groups[0].count == 2:
 		cat = OnePair
-		score = int64(OnePair)*10000000000 + int64(groups[0].val)*10000000
-		for i := 1; i < len(groups); i++ {
-			score = score*15 + int64(groups[i].val)
-		}
-	} else {
+		score = encodeScore(OnePair, groups[0].val, groups[1].val, groups[2].val, groups[3].val, 0)
+	default:
 		cat = HighCard
-		score = int64(HighCard) * 10000000000
-		for _, v := range vals {
-			score = score*15 + int64(v)
-		}
+		score = encodeScore(HighCard, vals[0], vals[1], vals[2], vals[3], vals[4])
 	}
 
 	return HandEvaluation{
@@ -257,9 +254,9 @@ func Evaluate7(cards []Card) HandEvaluation {
 	}
 	combos := combinations5(cards)
 	var best HandEvaluation
-	for _, combo := range combos {
+	for i, combo := range combos {
 		eval := Evaluate5(combo)
-		if eval.Score > best.Score {
+		if i == 0 || eval.Score > best.Score {
 			best = eval
 		}
 	}

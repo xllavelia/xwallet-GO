@@ -109,8 +109,14 @@ var botAvatars = []string{"bot1", "bot2", "bot3", "bot4", "bot5", "bot6"}
 
 // CreateRoom initializes a poker room
 func CreateRoom(ctx context.Context, pool *pgxpool.Pool, userID int, userName string, roomType string, buyIn float64, botCount int) (*PokerRoomDTO, error) {
-	if buyIn <= 0 {
+	if buyIn == 0 {
 		buyIn = 100
+	}
+	if buyIn < 20 {
+		return nil, errors.New("Minimum buy-in is $20")
+	}
+	if buyIn > 1000 {
+		return nil, errors.New("Maximum buy-in is $1,000")
 	}
 	if botCount < 2 {
 		botCount = 2
