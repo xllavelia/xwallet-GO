@@ -14,6 +14,7 @@ import (
 
 	"xwallet-server/auth_http"
 	"xwallet-server/blackjack_sql"
+	"xwallet-server/poker_sql"
 	"xwallet-server/battlepass_sql"
 	"xwallet-server/nft_sql"
 	"xwallet-server/rewards_sql"
@@ -121,7 +122,7 @@ func loadActivity(ctx context.Context, tx pgx.Tx, userID int) (activityResponse,
 	response := newActivityResponse()
 	for _, load := range []func(context.Context, pgx.Tx, int, *activityResponse) error{
 		loadDailyActivity, loadBattlepassActivity, loadCaseActivity, loadQuestActivity,
-		loadTicketActivity, loadBetActivity, loadSlotsActivity, loadBlackjackActivity, loadMarketActivity, loadVoucherActivity,
+		loadTicketActivity, loadBetActivity, loadSlotsActivity, loadBlackjackActivity, loadPokerActivity, loadMarketActivity, loadVoucherActivity,
 		loadNftActivity,
 	} {
 		if err := load(ctx, tx, userID, &response); err != nil {
@@ -823,6 +824,81 @@ func loadBlackjackActivity(ctx context.Context, tx pgx.Tx, userID int, response 
 			"USD",
 			net,
 			at,
+			facts...,
+		))
+		return nil
+	})
+}
+
+func loadPokerActivity(ctx context.Context, tx pgx.Tx, userID int, response *activityResponse) error {
+	return activityRows(ctx, tx, userID, `
+		SELECT id, code, room_type, buy_in::float8, pot::float8, players_json, winners_json, created_at, updated_at
+		FROM poker_rooms
+		WHERE creator_id = $1 AND status = 'finished'
+		ORDER BY id DESC
+		LIMIT 200;
+	`, func(rows pgx.Rows) error {
+		var id int64
+		var code, roomType string
+		var buyIn, pot float64
+		var playersRaw, winnersRaw []byte
+		var createdAt, updatedAt time.Time
+		if err := rows.Scan(&id, &code, &roomType, &buyIn, &pot, &playersRaw, &winnersRaw, &createdAt, &updatedAt); err != nil {
+			return err
+		}
+
+		var players []poker_sql.PokerPlayer
+		var winners []poker_sql.WinnerInfo
+		_ = json.Unmarshal(playersRaw, &players)
+		_ = json.Unmarshal(winnersRaw, &winners)
+
+		var totalBet, won float64
+		for _, p := range players {
+			if p.UserID == userID {
+				totalBet = p.TotalBet
+				break
+			}
+		}
+		var winHand string
+		for _, w := range winners {
+			if w.PlayerID == fmt.Sprintf("user_%d", userID) {
+				won += w.Amount
+				winHand = w.Hand.RankName
+			}
+		}
+
+		net := math.Round((won-totalBet)*100) / 100
+		result := "Lose"
+		kind := "loss"
+		if net > 0 {
+			result = "Win"
+			kind = "win"
+		} else if net == 0 {
+			result = "Even"
+			kind = "push"
+		}
+
+		title := "Poker · " + result
+		facts := []activityFact{
+			activityFactFor("Game", "Poker"),
+			activityFactFor("Mode", roomType),
+			activityFactFor("Table", "#"+code),
+			activityFactFor("Pot", fmt.Sprintf("$%.2f", pot)),
+			activityFactFor("Bet", fmt.Sprintf("$%.2f", totalBet)),
+			activityFactFor("Payout", fmt.Sprintf("$%.2f", won)),
+		}
+		if winHand != "" {
+			facts = append(facts, activityFactFor("Hand", winHand))
+		}
+
+		response.Events = append(response.Events, makeActivityEvent(
+			fmt.Sprintf("poker:%d", id),
+			"poker",
+			kind,
+			title,
+			"USD",
+			net,
+			updatedAt,
 			facts...,
 		))
 		return nil

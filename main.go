@@ -60,6 +60,8 @@ import (
 	"xwallet-server/slots_http"
 	"xwallet-server/blackjack_http"
 	"xwallet-server/blackjack_sql"
+	"xwallet-server/poker_http"
+	"xwallet-server/poker_sql"
 	"xwallet-server/slots_sql"
 	"xwallet-server/stockoracle"
 	"xwallet-server/stocks_http"
@@ -248,6 +250,9 @@ func main() {
 	if err := slots_sql.MigrateSlotsSchema(ctx, pool); err != nil {
 		log.Fatal("slots migrate: ", err)
 	}
+	if err := poker_sql.MigratePokerSchema(ctx, pool); err != nil {
+		log.Fatal("poker migrate: ", err)
+	}
 	if err := blackjack_sql.MigrateBlackjackSchema(ctx, pool); err != nil {
 		log.Fatal("blackjack migrate: ", err)
 	}
@@ -415,6 +420,14 @@ func main() {
 	http.HandleFunc("/blackjack/state", auth_http.WithCORS(auth_http.RequireAuth(pool, blackjack_http.StateHandler(pool))))
 	http.HandleFunc("/blackjack/deal", auth_http.WithCORS(auth_http.RequireAuth(pool, blackjack_http.DealHandler(pool))))
 	http.HandleFunc("/blackjack/action", auth_http.WithCORS(auth_http.RequireAuth(pool, blackjack_http.ActionHandler(pool))))
+
+	http.HandleFunc("/poker/create", auth_http.WithCORS(auth_http.RequireAuth(pool, poker_http.CreateHandler(pool))))
+	http.HandleFunc("/poker/state", auth_http.WithCORS(auth_http.RequireAuth(pool, poker_http.StateHandler(pool))))
+	http.HandleFunc("/poker/action", auth_http.WithCORS(auth_http.RequireAuth(pool, poker_http.ActionHandler(pool))))
+	http.HandleFunc("/poker/join", auth_http.WithCORS(auth_http.RequireAuth(pool, poker_http.JoinHandler(pool))))
+	http.HandleFunc("/poker/rooms", auth_http.WithCORS(auth_http.RequireAuth(pool, poker_http.PublicRoomsHandler(pool))))
+	http.HandleFunc("/poker/next", auth_http.WithCORS(auth_http.RequireAuth(pool, poker_http.NextHandHandler(pool))))
+	http.HandleFunc("/poker/leave", auth_http.WithCORS(auth_http.RequireAuth(pool, poker_http.LeaveHandler(pool))))
 
 	http.HandleFunc("/nord/state", auth_http.WithCORS(auth_http.RequireAuth(pool, nord_http.StateHandler(pool))))
 	http.HandleFunc("/nord/shop/buy", auth_http.WithCORS(auth_http.RequireAuth(pool, nord_http.BuyHandler(pool))))
