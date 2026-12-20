@@ -36,6 +36,11 @@ CREATE TABLE IF NOT EXISTS poker_rooms (
 CREATE INDEX IF NOT EXISTS idx_poker_rooms_code ON poker_rooms(code);
 CREATE INDEX IF NOT EXISTS idx_poker_rooms_type_status ON poker_rooms(room_type, status);
 CREATE INDEX IF NOT EXISTS idx_poker_rooms_creator ON poker_rooms(creator_id);
+
+ALTER TABLE poker_rooms ADD COLUMN IF NOT EXISTS revision INT NOT NULL DEFAULT 0;
+ALTER TABLE poker_rooms ADD COLUMN IF NOT EXISTS undo_json JSONB;
+ALTER TABLE poker_rooms ADD COLUMN IF NOT EXISTS undo_until TIMESTAMPTZ;
+ALTER TABLE poker_rooms ADD COLUMN IF NOT EXISTS settlements_json JSONB NOT NULL DEFAULT '[]';
 `)
 	return err
 }

@@ -428,6 +428,8 @@ func main() {
 	http.HandleFunc("/poker/rooms", auth_http.WithCORS(auth_http.RequireAuth(pool, poker_http.PublicRoomsHandler(pool))))
 	http.HandleFunc("/poker/next", auth_http.WithCORS(auth_http.RequireAuth(pool, poker_http.NextHandHandler(pool))))
 	http.HandleFunc("/poker/leave", auth_http.WithCORS(auth_http.RequireAuth(pool, poker_http.LeaveHandler(pool))))
+	http.HandleFunc("/poker/step", auth_http.WithCORS(auth_http.RequireAuth(pool, poker_http.StepHandler(pool))))
+	http.HandleFunc("/poker/undo", auth_http.WithCORS(auth_http.RequireAuth(pool, poker_http.UndoHandler(pool))))
 
 	http.HandleFunc("/nord/state", auth_http.WithCORS(auth_http.RequireAuth(pool, nord_http.StateHandler(pool))))
 	http.HandleFunc("/nord/shop/buy", auth_http.WithCORS(auth_http.RequireAuth(pool, nord_http.BuyHandler(pool))))

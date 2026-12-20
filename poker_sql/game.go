@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"xwallet-server/bankcards_sql"
@@ -46,6 +47,17 @@ type WinnerInfo struct {
 	Hand        HandEvaluation `json:"hand"`
 }
 
+// SessionSettlement — результат игрока относительно бай-ина.
+// Net = фишки на руках (или кэшаут) − бай-ин. История берёт только Cashed.
+type SessionSettlement struct {
+	UserID  int     `json:"userId"`
+	Net     float64 `json:"net"`
+	Payout  float64 `json:"payout"`
+	Wagered float64 `json:"wagered"`
+	Hands   int     `json:"hands"`
+	Cashed  bool    `json:"cashed"`
+}
+
 type PokerRoomDTO struct {
 	ID             int64        `json:"id"`
 	Code           string       `json:"code"`
@@ -74,6 +86,10 @@ type PokerRoomDTO struct {
 	MaxRaiseAmount float64      `json:"maxRaiseAmount"`
 	CanFold        bool         `json:"canFold"`
 	CanAllIn       bool         `json:"canAllIn"`
+	Revision       int          `json:"revision"`
+	CanUndo        bool         `json:"canUndo"`
+	UndoLeft       int          `json:"undoLeft"`
+	LastStep       string       `json:"lastStep,omitempty"`
 }
 
 // Generate unique 4-digit code for private room or random code
@@ -116,7 +132,7 @@ func CreateRoom(ctx context.Context, pool *pgxpool.Pool, userID int, userName st
 	}
 	if err := bankcards_sql.AdjustFundingBalance(ctx, tx, funding, -buyIn); err != nil {
 		if errors.Is(err, bankcards_sql.ErrInsufficientFunds) {
-			return nil, errors.New("Недостаточно средств для бай-ина")
+			return nil, errors.New("Insufficient funds for buy-in")
 		}
 		return nil, err
 	}
@@ -214,25 +230,25 @@ func CreateRoom(ctx context.Context, pool *pgxpool.Pool, userID int, userName st
 	community := []Card{}
 	winners := []WinnerInfo{}
 
-	// Если первый ход выпадает на бота — сразу прокручиваем ходы ботов до живого игрока
-	runBotTurns(&status, &stage, &firstTurn, dealerPos, bb, &pot, &currentBet, &minRaise, &deck, &community, players, &winners, false)
-
 	deckBytes, _ := json.Marshal(deck)
 	commBytes, _ := json.Marshal(community)
 	playersBytes, _ := json.Marshal(players)
 	sidePotsBytes, _ := json.Marshal([]SidePot{})
 	winnersBytes, _ := json.Marshal(winners)
+	settlementsBytes, _ := json.Marshal(touchSettlement(nil, userID, buyIn, buyIn, false, false))
 
 	var roomID int64
 	err = tx.QueryRow(ctx, `
 INSERT INTO poker_rooms (
 	code, room_type, status, creator_id, buy_in, small_blind, big_blind,
 	bot_count, dealer_pos, current_turn, stage, pot, current_bet, min_raise,
-	deck_json, community_json, players_json, side_pots_json, winners_json
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+	deck_json, community_json, players_json, side_pots_json, winners_json,
+	settlements_json
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
 RETURNING id;`,
 		code, roomType, status, userID, buyIn, sb, bb, botCount, dealerPos, firstTurn,
 		stage, pot, currentBet, minRaise, deckBytes, commBytes, playersBytes, sidePotsBytes, winnersBytes,
+		settlementsBytes,
 	).Scan(&roomID)
 	if err != nil {
 		return nil, err
@@ -266,17 +282,21 @@ func GetRoomState(ctx context.Context, pool *pgxpool.Pool, roomID int64, userID 
 		playersBytes   []byte
 		sidePotsBytes  []byte
 		winnersBytes   []byte
+		revision       int
+		undoUntil      *time.Time
 	)
 
 	err := pool.QueryRow(ctx, `
 SELECT id, code, room_type, status, buy_in, small_blind, big_blind, bot_count,
        dealer_pos, current_turn, stage, pot, current_bet, min_raise,
-       community_json, players_json, side_pots_json, winners_json
+       community_json, players_json, side_pots_json, winners_json,
+       revision, undo_until
 FROM poker_rooms
 WHERE id = $1;`, roomID).Scan(
 		&id, &code, &roomType, &status, &buyIn, &sb, &bb, &botCount,
 		&dealerPos, &currentTurn, &stage, &pot, &currentBet, &minRaise,
 		&communityBytes, &playersBytes, &sidePotsBytes, &winnersBytes,
+		&revision, &undoUntil,
 	)
 	if err != nil {
 		return nil, err
@@ -328,19 +348,35 @@ WHERE id = $1;`, roomID).Scan(
 		me := players[yourSeat]
 		if !me.Folded && !me.AllIn {
 			toCall := roundMoney(currentBet - me.RoundBet)
-			if toCall <= 0 {
-				canCheck = true
-			} else {
-				canCall = me.Chips > 0
-				callAmount = math.Min(me.Chips, toCall)
+			if toCall < 0 {
+				toCall = 0
 			}
-			canFold = true
-			if me.Chips > toCall {
-				canRaise = true
-				minRaiseAmount = math.Min(me.Chips, roundMoney(toCall+minRaise))
-				maxRaiseAmount = me.Chips
+			// Если игрок уже действовал и доплачивать нечего — его ход завершён.
+			if !(me.HasActed && toCall <= 0) {
+				if toCall <= 0 {
+					canCheck = true
+				} else {
+					canCall = me.Chips > 0
+					callAmount = math.Min(me.Chips, toCall)
+				}
+				canFold = true
+				if me.Chips > toCall {
+					canRaise = true
+					minRaiseAmount = math.Min(me.Chips, roundMoney(toCall+minRaise))
+					maxRaiseAmount = me.Chips
+				}
+				canAllIn = me.Chips > 0
 			}
-			canAllIn = me.Chips > 0
+		}
+	}
+
+	canUndo := false
+	undoLeft := 0
+	if roomType == "local" && undoUntil != nil && time.Now().Before(*undoUntil) {
+		canUndo = true
+		undoLeft = int(time.Until(*undoUntil).Seconds())
+		if undoLeft < 1 {
+			undoLeft = 1
 		}
 	}
 
@@ -372,5 +408,8 @@ WHERE id = $1;`, roomID).Scan(
 		MaxRaiseAmount: roundMoney(maxRaiseAmount),
 		CanFold:        canFold,
 		CanAllIn:       canAllIn,
+		Revision:       revision,
+		CanUndo:        canUndo,
+		UndoLeft:       undoLeft,
 	}, nil
 }

@@ -212,3 +212,59 @@ func LeaveHandler(pool *pgxpool.Pool) http.HandlerFunc {
 		writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true, "refund": refund})
 	}
 }
+
+// StepHandler продвигает локальный стол ровно на один видимый шаг (ход бота, улица или шоудаун).
+func StepHandler(pool *pgxpool.Pool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeError(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		u, ok := getUserContext(r, pool)
+		if !ok {
+			writeError(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		var req struct {
+			RoomID int64 `json:"roomId"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, "invalid request", http.StatusBadRequest)
+			return
+		}
+		room, err := poker_sql.StepRoom(r.Context(), pool, u.ID, req.RoomID)
+		if err != nil {
+			writeError(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		writeJSON(w, http.StatusOK, room)
+	}
+}
+
+// UndoHandler откатывает последний фолд игрока в локальном лобби в течение 1 минуты.
+func UndoHandler(pool *pgxpool.Pool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeError(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		u, ok := getUserContext(r, pool)
+		if !ok {
+			writeError(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		var req struct {
+			RoomID int64 `json:"roomId"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, "invalid request", http.StatusBadRequest)
+			return
+		}
+		room, err := poker_sql.UndoFold(r.Context(), pool, u.ID, req.RoomID)
+		if err != nil {
+			writeError(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		writeJSON(w, http.StatusOK, room)
+	}
+}

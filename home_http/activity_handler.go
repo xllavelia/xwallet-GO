@@ -832,42 +832,68 @@ func loadBlackjackActivity(ctx context.Context, tx pgx.Tx, userID int, response 
 
 func loadPokerActivity(ctx context.Context, tx pgx.Tx, userID int, response *activityResponse) error {
 	return activityRows(ctx, tx, userID, `
-		SELECT id, code, room_type, buy_in::float8, pot::float8, players_json, winners_json, created_at, updated_at
+		SELECT id, code, room_type, buy_in::float8, pot::float8, players_json, winners_json, settlements_json, created_at, updated_at
 		FROM poker_rooms
-		WHERE creator_id = $1 AND status = 'finished'
+		WHERE status = 'finished'
+		  AND (creator_id = $1 OR settlements_json @> jsonb_build_array(jsonb_build_object('userId', $1::int)))
 		ORDER BY id DESC
 		LIMIT 200;
 	`, func(rows pgx.Rows) error {
 		var id int64
 		var code, roomType string
 		var buyIn, pot float64
-		var playersRaw, winnersRaw []byte
+		var playersRaw, winnersRaw, settlementsRaw []byte
 		var createdAt, updatedAt time.Time
-		if err := rows.Scan(&id, &code, &roomType, &buyIn, &pot, &playersRaw, &winnersRaw, &createdAt, &updatedAt); err != nil {
+		if err := rows.Scan(&id, &code, &roomType, &buyIn, &pot, &playersRaw, &winnersRaw, &settlementsRaw, &createdAt, &updatedAt); err != nil {
 			return err
 		}
 
 		var players []poker_sql.PokerPlayer
 		var winners []poker_sql.WinnerInfo
+		var settlements []poker_sql.SessionSettlement
 		_ = json.Unmarshal(playersRaw, &players)
 		_ = json.Unmarshal(winnersRaw, &winners)
+		_ = json.Unmarshal(settlementsRaw, &settlements)
 
-		var totalBet, won float64
-		for _, p := range players {
-			if p.UserID == userID {
-				totalBet = p.TotalBet
-				break
-			}
-		}
 		var winHand string
 		for _, w := range winners {
 			if w.PlayerID == fmt.Sprintf("user_%d", userID) {
-				won += w.Amount
 				winHand = w.Hand.RankName
+				break
 			}
 		}
 
-		net := math.Round((won-totalBet)*100) / 100
+		var settled *poker_sql.SessionSettlement
+		for i := range settlements {
+			if settlements[i].UserID == userID {
+				settled = &settlements[i]
+				break
+			}
+		}
+
+		var totalBet, won, net float64
+		handsPlayed := 0
+		if settled != nil && (settled.Cashed || settled.Wagered > 0) {
+			totalBet = settled.Wagered
+			won = settled.Payout
+			net = math.Round(settled.Net*100) / 100
+			handsPlayed = settled.Hands
+		} else {
+			// Fallback для старых записей без settlements_json
+			for _, p := range players {
+				if p.UserID == userID {
+					totalBet = p.TotalBet
+					break
+				}
+			}
+			for _, w := range winners {
+				if w.PlayerID == fmt.Sprintf("user_%d", userID) {
+					won += w.Amount
+				}
+			}
+			net = math.Round((won-totalBet)*100) / 100
+		}
+
 		result := "Lose"
 		kind := "loss"
 		if net > 0 {
@@ -883,9 +909,14 @@ func loadPokerActivity(ctx context.Context, tx pgx.Tx, userID int, response *act
 			activityFactFor("Game", "Poker"),
 			activityFactFor("Mode", roomType),
 			activityFactFor("Table", "#"+code),
-			activityFactFor("Pot", fmt.Sprintf("$%.2f", pot)),
-			activityFactFor("Bet", fmt.Sprintf("$%.2f", totalBet)),
-			activityFactFor("Payout", fmt.Sprintf("$%.2f", won)),
+			activityFactFor("Buy-In", fmt.Sprintf("$%.2f", totalBet)),
+			activityFactFor("Cashout", fmt.Sprintf("$%.2f", won)),
+		}
+		if handsPlayed > 0 {
+			facts = append(facts, activityFactFor("Hands", fmt.Sprintf("%d", handsPlayed)))
+		}
+		if pot > 0 {
+			facts = append(facts, activityFactFor("Last Pot", fmt.Sprintf("$%.2f", pot)))
 		}
 		if winHand != "" {
 			facts = append(facts, activityFactFor("Hand", winHand))

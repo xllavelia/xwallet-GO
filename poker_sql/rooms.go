@@ -80,7 +80,7 @@ WHERE code = $1 FOR UPDATE;`, code).Scan(&targetID, &buyIn, &playersBytes)
 	}
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, errors.New("Комната не найдена")
+			return nil, errors.New("Room not found")
 		}
 		return nil, err
 	}
@@ -99,7 +99,7 @@ WHERE code = $1 FOR UPDATE;`, code).Scan(&targetID, &buyIn, &playersBytes)
 
 	if !alreadyIn {
 		if len(players) >= 6 {
-			return nil, errors.New("Комната заполнена (макс. 6 игроков)")
+			return nil, errors.New("Room is full (max 6 players)")
 		}
 
 		// Deduct buy-in
@@ -109,7 +109,7 @@ WHERE code = $1 FOR UPDATE;`, code).Scan(&targetID, &buyIn, &playersBytes)
 		}
 		if err := bankcards_sql.AdjustFundingBalance(ctx, tx, funding, -buyIn); err != nil {
 			if errors.Is(err, bankcards_sql.ErrInsufficientFunds) {
-				return nil, errors.New("Недостаточно средств для бай-ина")
+				return nil, errors.New("Insufficient funds for buy-in")
 			}
 			return nil, err
 		}
@@ -159,6 +159,7 @@ func NextHand(ctx context.Context, pool *pgxpool.Pool, roomID int64, userID int)
 
 	var (
 		id          int64
+		roomType    string
 		dealerPos   int
 		sb          float64
 		bb          float64
@@ -166,9 +167,9 @@ func NextHand(ctx context.Context, pool *pgxpool.Pool, roomID int64, userID int)
 	)
 
 	err = tx.QueryRow(ctx, `
-SELECT id, dealer_pos, small_blind, big_blind, players_json
+SELECT id, room_type, dealer_pos, small_blind, big_blind, players_json
 FROM poker_rooms
-WHERE id = $1 FOR UPDATE;`, roomID).Scan(&id, &dealerPos, &sb, &bb, &playersJSON)
+WHERE id = $1 FOR UPDATE;`, roomID).Scan(&id, &roomType, &dealerPos, &sb, &bb, &playersJSON)
 	if err != nil {
 		return nil, err
 	}
@@ -190,7 +191,7 @@ WHERE id = $1 FOR UPDATE;`, roomID).Scan(&id, &dealerPos, &sb, &bb, &playersJSON
 	}
 
 	if len(activePlayers) < 2 {
-		return nil, errors.New("Недостаточно игроков для продолжения игры")
+		return nil, errors.New("Not enough players to continue")
 	}
 
 	for i := range activePlayers {
@@ -247,8 +248,10 @@ WHERE id = $1 FOR UPDATE;`, roomID).Scan(&id, &dealerPos, &sb, &bb, &playersJSON
 	community := []Card{}
 	winners := []WinnerInfo{}
 
-	// Сразу прокручиваем ходы ботов, если они ходят первыми в новой раздаче
-	runBotTurns(&status, &stage, &firstTurn, newDealer, bb, &pot, &currentBet, &minRaise, &deck, &community, activePlayers, &winners, false)
+	// Для онлайн-комнат сразу прокручиваем ботов; для локального лобби клиент шагает плавно через /poker/step
+	if roomType != "local" {
+		runBotTurns(&status, &stage, &firstTurn, newDealer, bb, &pot, &currentBet, &minRaise, &deck, &community, activePlayers, &winners, false)
+	}
 
 	deckBytes, _ := json.Marshal(deck)
 	commBytes, _ := json.Marshal(community)
@@ -260,7 +263,8 @@ WHERE id = $1 FOR UPDATE;`, roomID).Scan(&id, &dealerPos, &sb, &bb, &playersJSON
 UPDATE poker_rooms
 SET status = $1, stage = $2, dealer_pos = $3, current_turn = $4,
     pot = $5, current_bet = $6, min_raise = $7, deck_json = $8, community_json = $9,
-    players_json = $10, side_pots_json = $11, winners_json = $12, updated_at = now()
+    players_json = $10, side_pots_json = $11, winners_json = $12,
+    undo_json = NULL, undo_until = NULL, revision = revision + 1, updated_at = now()
 WHERE id = $13;`,
 		status, stage, newDealer, firstTurn, pot, currentBet, minRaise,
 		deckBytes, commBytes, playersBytes, sidePotsBytes, winnersBytes, id,
