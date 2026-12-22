@@ -207,6 +207,9 @@ func main() {
 	if err := transfer_sql.AddReferenceCodeColumn(ctx, pool); err != nil {
 		log.Fatal("transfers reference_code migration: ", err)
 	}
+	if err := transfer_sql.AddNoteColumn(ctx, pool); err != nil {
+		log.Fatal("transfers note migration: ", err)
+	}
 	if err := positions_sql.MigrateTimeTradeSchema(ctx, pool); err != nil {
 		log.Fatal("time trade schema migration: ", err)
 	}

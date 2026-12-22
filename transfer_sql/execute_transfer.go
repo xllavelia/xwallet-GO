@@ -7,6 +7,7 @@ import (
 	"errors"
 	"math"
 	"strings"
+	"unicode/utf8"
 
 	"xwallet-server/bankcards_sql"
 
@@ -14,6 +15,21 @@ import (
 )
 
 var ErrInsufficientBalance = errors.New("insufficient balance")
+var ErrNoteTooLong = errors.New("note must be at most 40 characters")
+
+// MaxTransferNoteLength — лимит комментария к переводу в символах.
+const MaxTransferNoteLength = 40
+
+// NormalizeTransferNote убирает переводы строк/табуляцию и пробелы по краям,
+// затем проверяет лимит в 40 символов (рун, а не байт).
+func NormalizeTransferNote(note string) (string, error) {
+	note = strings.NewReplacer("\r", " ", "\n", " ", "\t", " ").Replace(note)
+	note = strings.TrimSpace(note)
+	if utf8.RuneCountInString(note) > MaxTransferNoteLength {
+		return "", ErrNoteTooLong
+	}
+	return note, nil
+}
 
 func generateReferenceCode() (string, error) {
 	b := make([]byte, 10)
@@ -23,8 +39,12 @@ func generateReferenceCode() (string, error) {
 	return strings.ToUpper(hex.EncodeToString(b)), nil
 }
 
-func ExecuteTransfer(ctx context.Context, pool *pgxpool.Pool, senderUserID int, recipientUserID int, amount float64) (int, float64, error) {
+func ExecuteTransfer(ctx context.Context, pool *pgxpool.Pool, senderUserID int, recipientUserID int, amount float64, note string) (int, float64, error) {
 	if err := bankcards_sql.ValidateCardAmount(amount); err != nil {
+		return 0, 0, err
+	}
+	note, err := NormalizeTransferNote(note)
+	if err != nil {
 		return 0, 0, err
 	}
 	amount = math.Round(amount*100) / 100
@@ -83,10 +103,10 @@ func ExecuteTransfer(ctx context.Context, pool *pgxpool.Pool, senderUserID int, 
 
 	var transferID int
 	err = tx.QueryRow(ctx, `
-		INSERT INTO transfers (sender_id, recipient_id, amount, status, reference_code, fee_amount, sender_card_id, recipient_card_id)
-		VALUES ($1, $2, $3, 'completed', $4, $5, $6, $7)
+		INSERT INTO transfers (sender_id, recipient_id, amount, status, reference_code, fee_amount, sender_card_id, recipient_card_id, note)
+		VALUES ($1, $2, $3, 'completed', $4, $5, $6, $7, $8)
 		RETURNING id;
-	`, senderUserID, recipientUserID, amount, refCode, fee, senderCardID, recipientCardID).Scan(&transferID)
+	`, senderUserID, recipientUserID, amount, refCode, fee, senderCardID, recipientCardID, note).Scan(&transferID)
 	if err != nil {
 		return 0, 0, err
 	}
