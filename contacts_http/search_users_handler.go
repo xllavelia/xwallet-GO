@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	"xwallet-server/auth_http"
@@ -22,11 +23,10 @@ func SearchUsersHandler(pool *pgxpool.Pool) http.HandlerFunc {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 		defer cancel()
-		query := r.URL.Query().Get("q")
-		w.Header().Set("Content-Type", "application/json")
-		if len(query) == 0 {
-			json.NewEncoder(w).Encode([]contacts_sql.UserSearchResult{})
-			return
+		// Пустой запрос — это подборка игроков для экрана Send, а не ошибка.
+		query := strings.TrimSpace(r.URL.Query().Get("q"))
+		if runes := []rune(query); len(runes) > 32 {
+			query = string(runes[:32])
 		}
 		userID, err := users_sql.GetInternalIDByPlayerID(ctx, pool, authUser.PlayerID)
 		if err != nil {
@@ -41,6 +41,7 @@ func SearchUsersHandler(pool *pgxpool.Pool) http.HandlerFunc {
 		if results == nil {
 			results = []contacts_sql.UserSearchResult{}
 		}
+		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(results)
 	}
 }

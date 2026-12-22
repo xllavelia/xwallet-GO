@@ -7,6 +7,8 @@ import (
 	"os"
 
 	"xwallet-server/admin_http"
+	"xwallet-server/announcements_http"
+	"xwallet-server/announcements_sql"
 	"xwallet-server/auth_http"
 	"xwallet-server/bankcards_http"
 	"xwallet-server/bankcards_sql"
@@ -264,6 +266,9 @@ func main() {
 	if err := nord_sql.MigrateNordSchema(ctx, pool); err != nil {
 		log.Fatal("nord schema migration: ", err)
 	}
+	if err := announcements_sql.MigrateSchema(ctx, pool); err != nil {
+		log.Fatal("announcements schema migration: ", err)
+	}
 
 	log.Println("all tables ready")
 
@@ -407,6 +412,12 @@ func main() {
 	http.HandleFunc("/admin/nft/action", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(admin_http.NftActionHandler(pool)))))
 	http.HandleFunc("/admin/progress", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(admin_http.ProgressHandler(pool)))))
 	http.HandleFunc("/admin/progress/action", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(admin_http.ProgressActionHandler(pool)))))
+	http.HandleFunc("/announcements/active", auth_http.WithCORS(auth_http.RequireAuth(pool, announcements_http.ActiveHandler(pool))))
+	http.HandleFunc("/announcements/dismiss", auth_http.WithCORS(auth_http.RequireAuth(pool, announcements_http.DismissHandler(pool))))
+	http.HandleFunc("/admin/announcements", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(announcements_http.AdminListHandler(pool)))))
+	http.HandleFunc("/admin/announcements/create", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(announcements_http.AdminCreateHandler(pool)))))
+	http.HandleFunc("/admin/announcements/reset", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(announcements_http.AdminResetHandler(pool)))))
+	http.HandleFunc("/admin/announcements/delete", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(announcements_http.AdminDeleteHandler(pool)))))
 	http.HandleFunc("/mining/state", auth_http.WithCORS(auth_http.RequireAuth(pool, mining_http.StateHandler(pool))))
 	http.HandleFunc("/mining/servers/buy", auth_http.WithCORS(auth_http.RequireAuth(pool, mining_http.BuyServerHandler(pool))))
 	http.HandleFunc("/mining/servers/wake", auth_http.WithCORS(auth_http.RequireAuth(pool, mining_http.WakeServerHandler(pool))))

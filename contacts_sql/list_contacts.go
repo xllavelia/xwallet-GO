@@ -8,9 +8,10 @@ import (
 
 func ListContacts(ctx context.Context, pool *pgxpool.Pool, userID int) ([]ContactItem, error) {
 	sqlQuery := `
-	SELECT u.player_id, u.username
+	SELECT u.player_id, u.username, COALESCE(p.avatar_thumb, ''::bytea) AS avatar_thumb
 	FROM contacts c
 	JOIN users u ON u.id = c.contact_user_id
+	LEFT JOIN user_profiles p ON p.user_id = u.id
 	WHERE c.user_id = $1
 	ORDER BY c.created_at DESC
 	LIMIT 9;
@@ -21,12 +22,14 @@ func ListContacts(ctx context.Context, pool *pgxpool.Pool, userID int) ([]Contac
 	}
 	defer rows.Close()
 
-	var result []ContactItem
+	result := []ContactItem{}
 	for rows.Next() {
 		var c ContactItem
-		if err := rows.Scan(&c.PlayerID, &c.Username); err != nil {
+		var thumb []byte
+		if err := rows.Scan(&c.PlayerID, &c.Username, &thumb); err != nil {
 			return nil, err
 		}
+		c.AvatarURL = avatarDataURL(thumb)
 		result = append(result, c)
 	}
 
