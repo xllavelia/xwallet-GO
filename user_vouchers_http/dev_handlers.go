@@ -15,6 +15,7 @@ import (
 type devGrantRequest struct {
 	Type   string  `json:"type"`
 	Amount float64 `json:"amount"`
+	Tier   string  `json:"tier"`
 }
 
 func DevGrantHandler(pool *pgxpool.Pool) http.HandlerFunc {
@@ -36,6 +37,24 @@ func DevGrantHandler(pool *pgxpool.Pool) http.HandlerFunc {
 		userID, err := users_sql.GetInternalIDByPlayerID(r.Context(), pool, authUser.PlayerID)
 		if err != nil {
 			http.Error(w, "user not found", http.StatusNotFound)
+			return
+		}
+
+		// Allow granting sealed gifts directly for testing Light / Medium / Heavy drops.
+		if req.Type == "gift_light" || req.Type == "gift_medium" || req.Type == "gift_heavy" {
+			tier := user_vouchers_sql.TierLight
+			if req.Type == "gift_medium" {
+				tier = user_vouchers_sql.TierMedium
+			} else if req.Type == "gift_heavy" {
+				tier = user_vouchers_sql.TierHeavy
+			}
+			g, err := user_vouchers_sql.GrantGift(r.Context(), pool, userID, tier, "admin", "")
+			if err != nil {
+				http.Error(w, "could not grant gift", http.StatusInternalServerError)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(g)
 			return
 		}
 

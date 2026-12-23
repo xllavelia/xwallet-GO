@@ -29,6 +29,7 @@ func BanAccount(ctx context.Context, pool *pgxpool.Pool, playerID string, reason
 	if tag.RowsAffected() == 0 {
 		return errors.New("user not found")
 	}
+	InvalidateAuthState(playerID)
 	return nil
 }
 
@@ -51,7 +52,11 @@ func BanDevice(ctx context.Context, pool *pgxpool.Pool, playerID string) error {
 		*deviceID); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	ClearAuthStateCache()
+	return nil
 }
 
 // Одна кнопка снимает и бан аккаунта, и бан устройства.
@@ -72,7 +77,11 @@ func UnbanUser(ctx context.Context, pool *pgxpool.Pool, playerID string) error {
 		playerID); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	ClearAuthStateCache()
+	return nil
 }
 
 func GetBanStatus(ctx context.Context, pool *pgxpool.Pool, playerID string) (BanStatus, error) {

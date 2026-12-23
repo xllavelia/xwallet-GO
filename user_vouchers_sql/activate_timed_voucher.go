@@ -6,7 +6,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-var timedVoucherTypes = []string{"fee_discount", "xp_boost", "fee_boost"}
+var timedVoucherTypes = []string{"fee_discount", "fee_free", "xp_boost", "fee_boost"}
 
 func ActivateTimedVoucher(ctx context.Context, pool *pgxpool.Pool, id int, userID int) (string, bool, error) {
 	for _, vt := range timedVoucherTypes {

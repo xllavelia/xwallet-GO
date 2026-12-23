@@ -1,10 +1,15 @@
 ﻿package main
 
 import (
+	"compress/gzip"
 	"context"
+	"io"
 	"log"
 	"net/http"
 	"os"
+	"strings"
+	"sync"
+	"time"
 
 	"xwallet-server/admin_http"
 	"xwallet-server/announcements_http"
@@ -189,6 +194,9 @@ func main() {
 	if err := user_vouchers_sql.MigrateTimedVoucherTypes(ctx, pool); err != nil {
 		log.Fatal("timed voucher types migration: ", err)
 	}
+	if err := user_vouchers_sql.MigrateVouchersV2(ctx, pool); err != nil {
+		log.Fatal("vouchers v2 migration: ", err)
+	}
 	if err := stocks_sql.MigrateStocksSchema(ctx, pool); err != nil {
 		log.Fatal("stocks schema migration: ", err)
 	}
@@ -311,6 +319,9 @@ func main() {
 	http.HandleFunc("/tradecoin", auth_http.WithCORS(auth_http.RequireAuth(pool, card_http.TradeHandler(pool))))
 	http.HandleFunc("/swap", auth_http.WithCORS(auth_http.RequireAuth(pool, card_http.SwapHandler(pool))))
 	http.HandleFunc("/card/history", auth_http.WithCORS(auth_http.RequireAuth(pool, card_http.ListCardHistoryHandler(pool))))
+	http.HandleFunc("/vouchers/state", auth_http.WithCORS(auth_http.RequireAuth(pool, user_vouchers_http.StateHandler(pool))))
+	http.HandleFunc("/vouchers/gifts/claim-free", auth_http.WithCORS(auth_http.RequireAuth(pool, user_vouchers_http.ClaimFreeGiftHandler(pool))))
+	http.HandleFunc("/vouchers/gifts/open", auth_http.WithCORS(auth_http.RequireAuth(pool, user_vouchers_http.OpenGiftHandler(pool))))
 	http.HandleFunc("/vouchers/list", auth_http.WithCORS(auth_http.RequireAuth(pool, user_vouchers_http.ListVouchersHandler(pool))))
 	http.HandleFunc("/vouchers/activate", auth_http.WithCORS(auth_http.RequireAuth(pool, user_vouchers_http.ActivateVoucherHandler(pool))))
 	http.HandleFunc("/vouchers/delete", auth_http.WithCORS(auth_http.RequireAuth(pool, user_vouchers_http.DeleteVoucherHandler(pool))))
@@ -335,6 +346,7 @@ func main() {
 	http.HandleFunc("/admin/users/set-balance", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(admin_http.SetBalanceHandler(pool)))))
 	http.HandleFunc("/admin/users/set-lavx", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(admin_http.SetLavxHandler(pool)))))
 	http.HandleFunc("/admin/users/grant-status", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(admin_http.GrantStatusHandler(pool)))))
+	http.HandleFunc("/admin/users/grant-voucher", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(admin_http.GrantVoucherGiftHandler(pool)))))
 	http.HandleFunc("/admin/users/revoke-status", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(admin_http.RevokeStatusHandler(pool)))))
 	http.HandleFunc("/admin/users/set-admin", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(admin_http.SetAdminHandler(pool)))))
 	http.HandleFunc("/admin/users/delete", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(admin_http.DeleteUserHandler(pool)))))
@@ -478,6 +490,82 @@ func main() {
 	p2p_sql.SeedOfficialListings(ctx, pool)
 
 	log.Println("Auth server running on :" + port)
-	log.Fatal(http.ListenAndServe(":"+port, nil))
+	srv := &http.Server{
+		Addr:              ":" + port,
+		Handler:           gzipMiddleware(http.DefaultServeMux),
+		ReadHeaderTimeout: 10 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+	log.Fatal(srv.ListenAndServe())
+}
+
+var gzipWriterPool = sync.Pool{
+	New: func() any {
+		w, _ := gzip.NewWriterLevel(io.Discard, gzip.BestSpeed)
+		return w
+	},
+}
+
+type gzipResponseWriter struct {
+	http.ResponseWriter
+	gw          *gzip.Writer
+	wroteHeader bool
+	skipGzip    bool
+}
+
+func (g *gzipResponseWriter) WriteHeader(status int) {
+	if g.wroteHeader {
+		return
+	}
+	g.wroteHeader = true
+	if status == http.StatusNoContent || status == http.StatusNotModified || g.Header().Get("Content-Encoding") != "" {
+		g.skipGzip = true
+		g.ResponseWriter.WriteHeader(status)
+		return
+	}
+	g.Header().Del("Content-Length")
+	g.Header().Set("Content-Encoding", "gzip")
+	g.Header().Add("Vary", "Accept-Encoding")
+	g.ResponseWriter.WriteHeader(status)
+}
+
+func (g *gzipResponseWriter) Write(b []byte) (int, error) {
+	if !g.wroteHeader {
+		g.WriteHeader(http.StatusOK)
+	}
+	if g.skipGzip {
+		return g.ResponseWriter.Write(b)
+	}
+	return g.gw.Write(b)
+}
+
+func (g *gzipResponseWriter) Flush() {
+	if !g.skipGzip {
+		_ = g.gw.Flush()
+	}
+	if f, ok := g.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func gzipMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodOptions || r.Header.Get("Upgrade") != "" || !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		gw := gzipWriterPool.Get().(*gzip.Writer)
+		gw.Reset(w)
+		grw := &gzipResponseWriter{ResponseWriter: w, gw: gw}
+		defer func() {
+			if !grw.skipGzip && grw.wroteHeader {
+				_ = gw.Close()
+			}
+			gw.Reset(io.Discard)
+			gzipWriterPool.Put(gw)
+		}()
+		next.ServeHTTP(grw, r)
+	})
 }
 

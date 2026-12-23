@@ -115,5 +115,9 @@ func DeleteUserByPlayerID(ctx context.Context, pool *pgxpool.Pool, playerID stri
 	if _, err := tx.Exec(ctx, `DELETE FROM users WHERE id = $1;`, internalID); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	InvalidateAuthState(playerID)
+	return nil
 }

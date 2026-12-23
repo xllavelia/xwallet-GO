@@ -12,23 +12,35 @@ import (
 )
 
 type voucherResponse struct {
-	ID              int     `json:"id"`
-	VoucherType     string  `json:"voucherType"`
-	Status          string  `json:"status"`
-	LimitAmount     float64 `json:"limitAmount"`
-	UsedAmount      float64 `json:"usedAmount"`
-	DurationSeconds int     `json:"durationSeconds"`
-	ActivatedAt     string  `json:"activatedAt"`
-	CreditAmount    float64 `json:"creditAmount"`
-	Source          string  `json:"source"`
-	CreatedAt       string  `json:"createdAt"`
+	ID              int             `json:"id"`
+	VoucherType     string          `json:"voucherType"`
+	Tier            string          `json:"tier"`
+	Status          string          `json:"status"`
+	LimitAmount     float64         `json:"limitAmount"`
+	UsedAmount      float64         `json:"usedAmount"`
+	DurationSeconds int             `json:"durationSeconds"`
+	ActivatedAt     string          `json:"activatedAt"`
+	CreditAmount    float64         `json:"creditAmount"`
+	Source          string          `json:"source"`
+	SerialCode      string          `json:"serialCode"`
+	ExpiresAt       string          `json:"expiresAt,omitempty"`
+	Meta            json.RawMessage `json:"meta,omitempty"`
+	CreatedAt       string          `json:"createdAt"`
 }
 
 func toResponse(v user_vouchers_sql.UserVoucher) voucherResponse {
+	tier := v.Tier
+	if tier == "" {
+		tier = user_vouchers_sql.TierLight
+	}
 	r := voucherResponse{
-		ID: v.ID, VoucherType: v.VoucherType, Status: v.Status,
-		UsedAmount: v.UsedAmount, Source: v.Source,
-		CreatedAt: v.CreatedAt.Format("2006-01-02T15:04:05Z"),
+		ID:          v.ID,
+		VoucherType: v.VoucherType,
+		Tier:        tier,
+		Status:      v.Status,
+		UsedAmount:  v.UsedAmount,
+		Source:      v.Source,
+		CreatedAt:   v.CreatedAt.Format("2006-01-02T15:04:05Z"),
 	}
 	if v.LimitAmount != nil {
 		r.LimitAmount = *v.LimitAmount
@@ -41,6 +53,15 @@ func toResponse(v user_vouchers_sql.UserVoucher) voucherResponse {
 	}
 	if v.CreditAmount != nil {
 		r.CreditAmount = *v.CreditAmount
+	}
+	if v.SerialCode != nil && *v.SerialCode != "" {
+		r.SerialCode = *v.SerialCode
+	}
+	if v.ExpiresAt != nil {
+		r.ExpiresAt = v.ExpiresAt.Format("2006-01-02T15:04:05Z")
+	}
+	if len(v.Meta) > 0 {
+		r.Meta = v.Meta
 	}
 	return r
 }

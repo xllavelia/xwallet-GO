@@ -2,6 +2,7 @@ package user_vouchers_http
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"xwallet-server/auth_http"
@@ -13,10 +14,6 @@ import (
 
 type activateRequest struct {
 	ID int `json:"id"`
-}
-type activateResponse struct {
-	VoucherType  string  `json:"voucherType"`
-	CreditAmount float64 `json:"creditAmount"`
 }
 
 func ActivateVoucherHandler(pool *pgxpool.Pool) http.HandlerFunc {
@@ -41,28 +38,21 @@ func ActivateVoucherHandler(pool *pgxpool.Pool) http.HandlerFunc {
 			return
 		}
 
-		activatedType, activated, err := user_vouchers_sql.ActivateTimedVoucher(r.Context(), pool, req.ID, userID)
+		res, err := user_vouchers_sql.ActivateAnyVoucher(r.Context(), pool, req.ID, userID)
 		if err != nil {
-			http.Error(w, "could not activate voucher", http.StatusInternalServerError)
-			return
-		}
-		if activated {
-			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(activateResponse{VoucherType: activatedType})
-			return
-		}
-
-		voucherType, amount, err := user_vouchers_sql.ClaimCreditVoucher(r.Context(), pool, req.ID, userID)
-		if err != nil {
-			if err == user_vouchers_sql.ErrVoucherNotFound {
+			if errors.Is(err, user_vouchers_sql.ErrVoucherNotFound) {
 				http.Error(w, "voucher not found or already used", http.StatusNotFound)
 				return
 			}
-			http.Error(w, "could not claim voucher", http.StatusInternalServerError)
+			if errors.Is(err, user_vouchers_sql.ErrVoucherExpired) {
+				http.Error(w, "voucher has expired", http.StatusGone)
+				return
+			}
+			http.Error(w, "could not activate voucher", http.StatusInternalServerError)
 			return
 		}
 
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(activateResponse{VoucherType: voucherType, CreditAmount: amount})
+		json.NewEncoder(w).Encode(res)
 	}
 }

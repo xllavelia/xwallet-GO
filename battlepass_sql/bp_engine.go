@@ -1001,6 +1001,19 @@ RETURNING id;
 		if _, err := profile_sql.GrantCosmeticTx(ctx, tx, userID, cosmetic.ID, cosmeticSource); err != nil {
 			return 0, "", err
 		}
+	case "voucher_gift":
+		tier := r.Voucher
+		if tier != "medium" && tier != "heavy" {
+			tier = "light"
+		}
+		title := user_vouchers_sql.DefaultGiftTitle(tier)
+		if _, err := tx.Exec(ctx, `
+INSERT INTO voucher_gifts (user_id, tier, source, title, status, expires_at)
+VALUES ($1, $2, 'battlepass', $3, 'sealed', now() + interval '45 days');
+`, userID, tier, title); err != nil {
+			return 0, "", err
+		}
+		return 0, title + " added to Gifts", nil
 	case "custom":
 		if r.Voucher == "" {
 			return 0, "", fmt.Errorf("invalid custom voucher reward")

@@ -10,7 +10,7 @@ func DeleteFeeVoucher(ctx context.Context, pool *pgxpool.Pool, id int, userID in
 	sqlQuery := `
 	DELETE FROM user_vouchers
 	WHERE id = $1 AND user_id = $2
-	  AND voucher_type IN ('fee_discount', 'xp_boost', 'fee_boost')
+	  AND voucher_type IN ('fee_discount', 'fee_free', 'xp_boost', 'fee_boost')
 	  AND (
 	    status = 'inactive'
 	    OR (status = 'active' AND activated_at + (duration_seconds || ' seconds')::interval < now())
