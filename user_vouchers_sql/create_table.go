@@ -2,12 +2,13 @@ package user_vouchers_sql
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func CreateUserVouchersTable(ctx context.Context, pool *pgxpool.Pool) error {
-	sqlQuery := `
+	sqlQuery := fmt.Sprintf(`
 	CREATE TABLE IF NOT EXISTS user_vouchers(
 		id SERIAL PRIMARY KEY,
 		user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -24,11 +25,11 @@ func CreateUserVouchersTable(ctx context.Context, pool *pgxpool.Pool) error {
 		source VARCHAR(16) NOT NULL DEFAULT 'welcome',
 		created_at TIMESTAMP NOT NULL DEFAULT now(),
 
-		CONSTRAINT user_vouchers_type_check CHECK (voucher_type IN ('fee_discount', 'usdt_credit', 'lavx_credit', 'custom_free', 'custom_20', 'custom_50')),
+		CONSTRAINT user_vouchers_type_check CHECK (voucher_type IN (%s)),
 		CONSTRAINT user_vouchers_status_check CHECK (status IN ('inactive', 'active'))
 	);
 	CREATE INDEX IF NOT EXISTS idx_user_vouchers_user ON user_vouchers (user_id);
-	`
+	`, allowedVoucherTypesSQL)
 	_, err := pool.Exec(ctx, sqlQuery)
 
 	return err

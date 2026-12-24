@@ -2,6 +2,7 @@ package user_vouchers_sql
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -9,7 +10,7 @@ import (
 // MigrateVouchersV2 adds tier, serial_code, expires_at, meta columns to user_vouchers,
 // extends allowed voucher types, and creates the voucher_gifts table for drops.
 func MigrateVouchersV2(ctx context.Context, pool *pgxpool.Pool) error {
-	sqlQuery := `
+	sqlQuery := fmt.Sprintf(`
 	ALTER TABLE user_vouchers
 		ADD COLUMN IF NOT EXISTS tier VARCHAR(16) NOT NULL DEFAULT 'light',
 		ADD COLUMN IF NOT EXISTS serial_code VARCHAR(32),
@@ -18,13 +19,7 @@ func MigrateVouchersV2(ctx context.Context, pool *pgxpool.Pool) error {
 
 	ALTER TABLE user_vouchers DROP CONSTRAINT IF EXISTS user_vouchers_type_check;
 	ALTER TABLE user_vouchers ADD CONSTRAINT user_vouchers_type_check
-		CHECK (voucher_type IN (
-			'fee_discount', 'fee_free',
-			'usdt_credit', 'lavx_credit', 'ref_xp_credit',
-			'xp_boost', 'fee_boost',
-			'custom_free', 'custom_20', 'custom_50',
-			'stock_grant', 'nft_gift', 'card_design'
-		));
+		CHECK (voucher_type IN (%s));
 
 	ALTER TABLE user_vouchers DROP CONSTRAINT IF EXISTS user_vouchers_tier_check;
 	ALTER TABLE user_vouchers ADD CONSTRAINT user_vouchers_tier_check
@@ -47,7 +42,7 @@ func MigrateVouchersV2(ctx context.Context, pool *pgxpool.Pool) error {
 	);
 	CREATE INDEX IF NOT EXISTS idx_voucher_gifts_user ON voucher_gifts (user_id, status);
 	CREATE INDEX IF NOT EXISTS idx_voucher_gifts_periodic ON voucher_gifts (user_id, source, created_at DESC);
-	`
+	`, allowedVoucherTypesSQL)
 	_, err := pool.Exec(ctx, sqlQuery)
 	return err
 }
