@@ -26,11 +26,11 @@ func TestDailyActivityComponents(t *testing.T) {
 		amounts []float64
 	}{
 		{"start", 1, []string{"USD"}, []float64{10}},
-		{"start", 5, []string{"voucher"}, []float64{1}},
+		{"start", 5, []string{"voucher", "KEY"}, []float64{1, 1}},
 		{"start", 2, []string{"XP"}, []float64{200}},
 		{"start", 4, []string{"REF XP"}, []float64{5}},
-		{"start", 30, []string{"USD", "LAVX"}, []float64{25, 5}},
-		{"pro", 30, []string{"USD", "LAVX", "voucher", "XP"}, []float64{50, 10, 5, 1400}},
+		{"start", 30, []string{"USD", "LAVX", "KEY"}, []float64{25, 5, 1}},
+		{"pro", 30, []string{"USD", "LAVX", "voucher", "XP", "KEY"}, []float64{50, 10, 5, 1400, 1}},
 	} {
 		events, err := dailyActivityEvents(71, test.track, test.day, at)
 		if err != nil {
@@ -142,7 +142,14 @@ func TestBattlepassHistoryDoesNotInventCosmetics(t *testing.T) {
 			if err != nil || event.Asset != asset || event.Kind != kind || event.Amount != amount || event.Asset == "cosmetic" {
 				t.Fatalf("old reward changed: %+v, %v", event, err)
 			}
-			if event.ID != fmt.Sprintf("bp:claim:5:2:%d:%s:%d", test.level, test.track, i) {
+			wantIdx := -1
+			for j, r := range rewards {
+				if r == original[i] {
+					wantIdx = j
+					break
+				}
+			}
+			if event.ID != fmt.Sprintf("bp:claim:5:2:%d:%s:%d", test.level, test.track, wantIdx) {
 				t.Fatalf("original event ID changed: %s", event.ID)
 			}
 		}

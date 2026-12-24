@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"math/big"
 	"time"
+
+	"xwallet-server/sync_sql"
 )
 
 const (
@@ -162,10 +164,50 @@ func cardDesignMeta() json.RawMessage {
 	return b
 }
 
+// moduleKeyMeta хранит каталог модуля Sync, привязанный к ваучеру-ключу.
+func moduleKeyMeta(spec sync_sql.ModuleSpec, tier string) json.RawMessage {
+	b, _ := json.Marshal(map[string]any{
+		"catalogId": spec.CatalogID,
+		"name":      spec.Name,
+		"code":      spec.Code,
+		"rarity":    spec.Rarity,
+		"yieldType": spec.YieldType,
+		"price":     spec.Price,
+		"baseRate":  spec.BaseRate,
+		"tier":      tier,
+	})
+	return b
+}
+
+var voucherModulePools = map[string][]string{
+	TierLight:  {"cash-nano", "xp-pulse"},
+	TierMedium: {"lavx-relay", "vch-mint", "equity-tap", "cash-blade", "nft-forge", "lavx-core"},
+	TierHeavy:  {"vch-vault", "cash-obsidian", "nft-apex", "xavero-root"},
+}
+
+func rollModuleKeyReward(tier string, exp time.Duration) RewardSpec {
+	pool := voucherModulePools[tier]
+	if len(pool) == 0 {
+		pool = voucherModulePools[TierLight]
+	}
+	catalogID := pool[randInt(len(pool))]
+	spec, ok := sync_sql.FindModule(catalogID)
+	if !ok {
+		spec, _ = sync_sql.FindModule("cash-nano")
+	}
+	return RewardSpec{
+		VoucherType:  "module_key",
+		Tier:         tier,
+		CreditAmount: ptrFloat(spec.Price),
+		Meta:         moduleKeyMeta(spec, tier),
+		ExpiresIn:    exp,
+	}
+}
+
 // RollVoucherReward rolls a server-side reward according to the Xavero Vouchers economy.
-// Light:  fee_free 26% (2/3/4d) | ref_xp 20% (+10/+20) | usdt 24% ($5/$10/$15) | nft 15% (common) | stock 15% ($10/$15/$20)
-// Medium: ~1.7x rounded        | ref_xp 20% (+17/+34) | usdt 24% ($10/$17/$25)| nft 15% (uncommon)| stock 15% ($17/$25/$35)
-// Heavy:  usdt 38% ($50/$100/$200) | card_design 28% ($300 comp) | nft 16% (epic 65% / mythic 35%) | fee_free 10% (14/21d) | stock 8% ($50/$75/$100)
+// Light:  fee_free 28% (2/3/4d) | module_key 2% (common Sync module) | usdt 22% ($5/$10/$15) | ref_xp 20% (+10/+20) | nft 14% (common) | stock 14% ($10/$15/$20)
+// Medium: fee_free 30% (3/5/7d) | module_key 2% (rare/epic Sync module) | usdt 22% ($10/$17/$25) | ref_xp 18% (+17/+34) | nft 14% (uncommon) | stock 14% ($17/$25/$35)
+// Heavy:  usdt 38% ($50/$100/$200) | module_key 4% (mythic/legendary Sync module) | card_design 28% ($300 comp) | nft 14% (epic 65% / mythic 35%) | fee_free 10% (14/21d) | stock 6% ($50/$75/$100)
 func RollVoucherReward(tier string) RewardSpec {
 	if tier != TierMedium && tier != TierHeavy {
 		tier = TierLight
@@ -176,7 +218,7 @@ func RollVoucherReward(tier string) RewardSpec {
 	switch tier {
 	case TierLight:
 		switch {
-		case roll < 26:
+		case roll < 28:
 			days := pickInt([]int{2, 3, 4})
 			return RewardSpec{
 				VoucherType:     "fee_free",
@@ -185,15 +227,9 @@ func RollVoucherReward(tier string) RewardSpec {
 				DurationSeconds: ptrInt(days * 86400),
 				ExpiresIn:       exp,
 			}
-		case roll < 46:
-			xp := pickFloat([]float64{10, 20})
-			return RewardSpec{
-				VoucherType:  "ref_xp_credit",
-				Tier:         tier,
-				CreditAmount: ptrFloat(xp),
-				ExpiresIn:    exp,
-			}
-		case roll < 70:
+		case roll < 30:
+			return rollModuleKeyReward(tier, exp)
+		case roll < 52:
 			usd := pickFloat([]float64{5, 10, 15})
 			return RewardSpec{
 				VoucherType:  "usdt_credit",
@@ -201,7 +237,15 @@ func RollVoucherReward(tier string) RewardSpec {
 				CreditAmount: ptrFloat(usd),
 				ExpiresIn:    exp,
 			}
-		case roll < 85:
+		case roll < 72:
+			xp := pickFloat([]float64{10, 20})
+			return RewardSpec{
+				VoucherType:  "ref_xp_credit",
+				Tier:         tier,
+				CreditAmount: ptrFloat(xp),
+				ExpiresIn:    exp,
+			}
+		case roll < 86:
 			return RewardSpec{
 				VoucherType: "nft_gift",
 				Tier:        tier,
@@ -221,7 +265,7 @@ func RollVoucherReward(tier string) RewardSpec {
 
 	case TierMedium:
 		switch {
-		case roll < 26:
+		case roll < 30:
 			days := pickInt([]int{3, 5, 7})
 			return RewardSpec{
 				VoucherType:     "fee_free",
@@ -230,15 +274,9 @@ func RollVoucherReward(tier string) RewardSpec {
 				DurationSeconds: ptrInt(days * 86400),
 				ExpiresIn:       exp,
 			}
-		case roll < 46:
-			xp := pickFloat([]float64{17, 34})
-			return RewardSpec{
-				VoucherType:  "ref_xp_credit",
-				Tier:         tier,
-				CreditAmount: ptrFloat(xp),
-				ExpiresIn:    exp,
-			}
-		case roll < 70:
+		case roll < 32:
+			return rollModuleKeyReward(tier, exp)
+		case roll < 54:
 			usd := pickFloat([]float64{10, 17, 25})
 			return RewardSpec{
 				VoucherType:  "usdt_credit",
@@ -246,7 +284,15 @@ func RollVoucherReward(tier string) RewardSpec {
 				CreditAmount: ptrFloat(usd),
 				ExpiresIn:    exp,
 			}
-		case roll < 85:
+		case roll < 72:
+			xp := pickFloat([]float64{17, 34})
+			return RewardSpec{
+				VoucherType:  "ref_xp_credit",
+				Tier:         tier,
+				CreditAmount: ptrFloat(xp),
+				ExpiresIn:    exp,
+			}
+		case roll < 86:
 			return RewardSpec{
 				VoucherType: "nft_gift",
 				Tier:        tier,
@@ -280,7 +326,9 @@ func RollVoucherReward(tier string) RewardSpec {
 				CreditAmount: ptrFloat(usd),
 				ExpiresIn:    exp,
 			}
-		case roll < 66:
+		case roll < 42:
+			return rollModuleKeyReward(tier, exp)
+		case roll < 70:
 			return RewardSpec{
 				VoucherType:  "card_design",
 				Tier:         tier,
@@ -288,7 +336,7 @@ func RollVoucherReward(tier string) RewardSpec {
 				Meta:         cardDesignMeta(),
 				ExpiresIn:    exp,
 			}
-		case roll < 82:
+		case roll < 84:
 			rarity := "epic"
 			label := "Epic NFT"
 			if randInt(100) < 35 {
@@ -301,7 +349,7 @@ func RollVoucherReward(tier string) RewardSpec {
 				Meta:        nftMeta(rarity, label),
 				ExpiresIn:   exp,
 			}
-		case roll < 92:
+		case roll < 94:
 			days := pickInt([]int{14, 21})
 			return RewardSpec{
 				VoucherType:     "fee_free",

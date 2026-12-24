@@ -20,6 +20,7 @@ import (
 	"xwallet-server/nft_sql"
 	"xwallet-server/profile_sql"
 	"xwallet-server/referral_sql"
+	"xwallet-server/sync_sql"
 	"xwallet-server/user_vouchers_sql"
 )
 
@@ -1039,6 +1040,10 @@ UPDATE wallets SET balance = balance + $1, updated_at = now() WHERE user_id = $2
 			}
 			return 0, "", err
 		}
+	case "api_key":
+		if _, err := sync_sql.GrantAPIKeyTx(ctx, tx, userID, r.CatalogID); err != nil {
+			return 0, "", err
+		}
 	default:
 		return 0, "", fmt.Errorf("unknown reward kind %q", r.Kind)
 	}
@@ -1189,7 +1194,7 @@ FOR UPDATE;
 	reward := BPReward{
 		Kind: entry.Kind, Value: entry.Value, Days: entry.Days, Voucher: entry.Voucher,
 		Cosmetic: entry.Cosmetic, CosmeticKind: entry.CosmeticKind,
-		Label: entry.Label, Display: entry.Display,
+		Label: entry.Label, Display: entry.Display, CatalogID: entry.CatalogID,
 	}
 	_, note, err := bpGrantRewardTx(ctx, tx, userID, season.ID, reward, level, track, true)
 	if err != nil {

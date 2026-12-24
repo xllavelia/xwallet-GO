@@ -1,4 +1,4 @@
-﻿package home_http
+package home_http
 
 import (
 	"context"
@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"xwallet-server/auth_http"
-	"xwallet-server/blackjack_sql"
-	"xwallet-server/poker_sql"
 	"xwallet-server/battlepass_sql"
+	"xwallet-server/blackjack_sql"
 	"xwallet-server/nft_sql"
+	"xwallet-server/poker_sql"
 	"xwallet-server/rewards_sql"
 
 	"github.com/jackc/pgx/v5"
@@ -68,6 +68,7 @@ func newActivityResponse() activityResponse {
 			"Daily voucher issuance can be skipped when slots are full; claims do not record that outcome. Battle pass level status grants or duplicate cash conversions are not recorded; status values are not counted as cash. New cosmetic rewards are not inferred from historical level claims.",
 			"Legacy TIMESTAMP fields have no stored timezone and are exposed as UTC. Rocket and Flip payouts use round ended_at; individual payout timestamps are not recorded.",
 			"NFT history follows mint, sale and upgrade records. Hourly NFT income is not listed as separate events, and NFTs you no longer own appear only as sales or upgrade attempts.",
+			"Sync history follows recorded API key purchases, key activations, yield claims, node sales, plugin purchases, grid slot unlocks, mounts, unmounts and plugin attach/detach.",
 		},
 	}
 }
@@ -123,7 +124,7 @@ func loadActivity(ctx context.Context, tx pgx.Tx, userID int) (activityResponse,
 	for _, load := range []func(context.Context, pgx.Tx, int, *activityResponse) error{
 		loadDailyActivity, loadBattlepassActivity, loadCaseActivity, loadQuestActivity,
 		loadTicketActivity, loadBetActivity, loadSlotsActivity, loadBlackjackActivity, loadPokerActivity, loadMarketActivity, loadVoucherActivity,
-		loadNftActivity,
+		loadSyncActivity, loadNftActivity,
 	} {
 		if err := load(ctx, tx, userID, &response); err != nil {
 			return activityResponse{}, err
@@ -194,14 +195,20 @@ func dailyActivityEvents(id int64, track string, day int, at time.Time) ([]activ
 			asset = "XP"
 		case "voucher":
 			asset, kind = "voucher", "voucher_issued"
+		case "api_key":
+			asset, kind = "KEY", "api_key"
 		case "nft":
 			// NFT добавлены позже — старые клеймы их не получали, видны в инвентаре NFT
 			continue
 		default:
 			return nil, fmt.Errorf("unknown daily component %q", comp.Kind)
 		}
+		amount := math.Abs(comp.Value)
+		if comp.Kind == "api_key" {
+			amount = 1
+		}
 		events = append(events, makeActivityEvent(fmt.Sprintf("daily:%d:%d", id, i), "daily", kind,
-			fmt.Sprintf("Day %d reward", day), asset, math.Abs(comp.Value), at,
+			fmt.Sprintf("Day %d reward", day), asset, amount, at,
 			activityFactFor("Track", track), activityFactFor("Day", strconv.Itoa(day)), activityFactFor("Reward", comp.Kind)))
 	}
 	return events, nil
@@ -237,12 +244,16 @@ func battlepassRewardAmount(reward battlepass_sql.BPReward) (string, string, flo
 		return "REF XP", "reward", math.Abs(reward.Value), nil
 	case "fee":
 		return "voucher", "voucher_issued", math.Abs(reward.Value), nil
+	case "api_key":
+		return "KEY", "api_key", 1, nil
 	case "case":
 		return "case", "case_issued", 1, nil
 	case "cosmetic":
 		return "cosmetic", "cosmetic", 1, nil
 	case "custom":
 		return "voucher", "voucher_issued", 0, nil
+	case "voucher_gift":
+		return "voucher", "voucher_issued", 1, nil
 	case "status":
 		// Легаси-записи старых кейсов: статусы больше не выдаются, но история отображается.
 		return "cosmetic", "cosmetic", 1, nil
@@ -620,6 +631,30 @@ func loadVoucherActivity(ctx context.Context, tx pgx.Tx, userID int, response *a
 	})
 }
 
+func loadSyncActivity(ctx context.Context, tx pgx.Tx, userID int, response *activityResponse) error {
+	return activityRows(ctx, tx, userID, `
+		SELECT id, kind, title, asset, amount::float8, facts::text, created_at
+		FROM sync_events WHERE user_id = $1 ORDER BY id DESC;
+	`, func(rows pgx.Rows) error {
+		var id int64
+		var kind, title, asset string
+		var amount float64
+		var factsRaw string
+		var at time.Time
+		if err := rows.Scan(&id, &kind, &title, &asset, &amount, &factsRaw, &at); err != nil {
+			return err
+		}
+		facts := []activityFact{}
+		if strings.TrimSpace(factsRaw) != "" {
+			if err := json.Unmarshal([]byte(factsRaw), &facts); err != nil {
+				return err
+			}
+		}
+		response.Events = append(response.Events, makeActivityEvent(fmt.Sprintf("sync:%d", id), "sync", kind, title, asset, amount, at, facts...))
+		return nil
+	})
+}
+
 // NFT из наград BP и ежедневок остаются в своих разделах, остальное — в разделе NFT.
 func nftActivitySource(source string) string {
 	switch source {
@@ -743,7 +778,6 @@ func loadNftActivity(ctx context.Context, tx pgx.Tx, userID int, response *activ
 	}
 	return nil
 }
-
 
 func loadBlackjackActivity(ctx context.Context, tx pgx.Tx, userID int, response *activityResponse) error {
 	return activityRows(ctx, tx, userID, `

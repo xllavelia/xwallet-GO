@@ -44,18 +44,18 @@ type PluginSpec struct {
 }
 
 var ModuleCatalog = []ModuleSpec{
-	{CatalogID: "cash-nano", Name: "CASH.NANO", Code: "MOD-01", Rarity: "common", YieldType: "usdt", Price: 90, BaseRate: 0.45, CycleSec: 12, Region: "FRA-01", Protocol: "REST/TLS", Desc: "Entry-level stablecoin settlement daemon."},
-	{CatalogID: "xp-pulse", Name: "XP.PULSE", Code: "MOD-02", Rarity: "common", YieldType: "xp", Price: 75, BaseRate: 18, CycleSec: 10, Region: "AMS-02", Protocol: "WS/2", Desc: "Lightweight telemetry relay generating Battle Pass XP."},
-	{CatalogID: "lavx-relay", Name: "LAVX.RELAY", Code: "MOD-03", Rarity: "rare", YieldType: "lavx", Price: 210, BaseRate: 0.85, CycleSec: 14, Region: "ZRH-01", Protocol: "gRPC", Desc: "Dedicated Xavero ledger relay minting LAVX rewards."},
-	{CatalogID: "vch-mint", Name: "VCH.MINT", Code: "MOD-04", Rarity: "rare", YieldType: "voucher", Price: 240, BaseRate: 0.18, CycleSec: 18, Region: "LON-04", Protocol: "REST/TLS", Desc: "Compiles voucher fragments for zero-fee trading perks."},
-	{CatalogID: "equity-tap", Name: "EQ.TAP", Code: "MOD-05", Rarity: "rare", YieldType: "stock", Price: 260, BaseRate: 1.15, CycleSec: 15, Region: "NYC-03", Protocol: "FIX/4.4", Desc: "Direct market feed indexing fractional equity yield."},
-	{CatalogID: "cash-blade", Name: "CASH.BLADE", Code: "MOD-06", Rarity: "epic", YieldType: "usdt", Price: 460, BaseRate: 2.35, CycleSec: 11, Region: "SGP-02", Protocol: "QUIC", Desc: "High-frequency liquidity node with tight settlement loops."},
-	{CatalogID: "nft-forge", Name: "NFT.FORGE", Code: "MOD-07", Rarity: "epic", YieldType: "nft", Price: 520, BaseRate: 0.34, CycleSec: 20, Region: "TOK-01", Protocol: "IPFS/RPC", Desc: "Indexes metadata pools to synthesize rare NFT shards."},
-	{CatalogID: "lavx-core", Name: "LAVX.CORE", Code: "MOD-08", Rarity: "epic", YieldType: "lavx", Price: 580, BaseRate: 2.65, CycleSec: 13, Region: "ZRH-02", Protocol: "gRPC", Desc: "Multi-threaded validator core producing sustained LAVX."},
-	{CatalogID: "vch-vault", Name: "VCH.VAULT", Code: "MOD-09", Rarity: "mythic", YieldType: "voucher", Price: 920, BaseRate: 0.72, CycleSec: 16, Region: "GVA-01", Protocol: "MPC/TLS", Desc: "Private signing vault outputting medium & heavy voucher keys."},
-	{CatalogID: "cash-obsidian", Name: "OBSIDIAN.$", Code: "MOD-10", Rarity: "mythic", YieldType: "usdt", Price: 1150, BaseRate: 6.40, CycleSec: 9, Region: "FRA-09", Protocol: "QUIC/H3", Desc: "Institutional dark-pool engine with accelerated payouts."},
-	{CatalogID: "nft-apex", Name: "APEX.NFT", Code: "MOD-11", Rarity: "legendary", YieldType: "nft", Price: 1680, BaseRate: 1.45, CycleSec: 14, Region: "HEL-01", Protocol: "ZK-RPC", Desc: "Zero-knowledge collector cluster forging Mythic shard runs."},
-	{CatalogID: "xavero-root", Name: "ROOT.LAVX", Code: "MOD-12", Rarity: "legendary", YieldType: "lavx", Price: 2100, BaseRate: 9.80, CycleSec: 8, Region: "CORE-00", Protocol: "MESH/V3", Desc: "Flagship genesis node wired directly into the Xavero spine."},
+	{CatalogID: "cash-nano", Name: "CASH.NANO", Code: "MOD-01", Rarity: "common", YieldType: "usdt", Price: 90, BaseRate: 1.35, CycleSec: 12, Region: "FRA-01", Protocol: "REST/TLS", Desc: "Entry-level stablecoin settlement daemon."},
+	{CatalogID: "xp-pulse", Name: "XP.PULSE", Code: "MOD-02", Rarity: "common", YieldType: "xp", Price: 75, BaseRate: 54, CycleSec: 10, Region: "AMS-02", Protocol: "WS/2", Desc: "Lightweight telemetry relay generating Battle Pass XP."},
+	{CatalogID: "lavx-relay", Name: "LAVX.RELAY", Code: "MOD-03", Rarity: "rare", YieldType: "lavx", Price: 210, BaseRate: 2.55, CycleSec: 14, Region: "ZRH-01", Protocol: "gRPC", Desc: "Dedicated Xavero ledger relay minting LAVX rewards."},
+	{CatalogID: "vch-mint", Name: "VCH.MINT", Code: "MOD-04", Rarity: "rare", YieldType: "voucher", Price: 240, BaseRate: 1.08, CycleSec: 18, Region: "LON-04", Protocol: "REST/TLS", Desc: "Compiles voucher fragments for zero-fee trading perks; vouchers settle to USDT 1:1."},
+	{CatalogID: "equity-tap", Name: "EQ.TAP", Code: "MOD-05", Rarity: "rare", YieldType: "stock", Price: 260, BaseRate: 3.45, CycleSec: 15, Region: "NYC-03", Protocol: "FIX/4.4", Desc: "Direct market feed indexing fractional equity yield."},
+	{CatalogID: "cash-blade", Name: "CASH.BLADE", Code: "MOD-06", Rarity: "epic", YieldType: "usdt", Price: 460, BaseRate: 7.05, CycleSec: 11, Region: "SGP-02", Protocol: "QUIC", Desc: "High-frequency liquidity node with tight settlement loops."},
+	{CatalogID: "nft-forge", Name: "NFT.FORGE", Code: "MOD-07", Rarity: "epic", YieldType: "nft", Price: 520, BaseRate: 2.04, CycleSec: 20, Region: "TOK-01", Protocol: "IPFS/RPC", Desc: "Indexes metadata pools to synthesize rare NFT shards; shards settle to USDT 1:1."},
+	{CatalogID: "lavx-core", Name: "LAVX.CORE", Code: "MOD-08", Rarity: "epic", YieldType: "lavx", Price: 580, BaseRate: 7.95, CycleSec: 13, Region: "ZRH-02", Protocol: "gRPC", Desc: "Multi-threaded validator core producing sustained LAVX."},
+	{CatalogID: "vch-vault", Name: "VCH.VAULT", Code: "MOD-09", Rarity: "mythic", YieldType: "voucher", Price: 920, BaseRate: 4.32, CycleSec: 16, Region: "GVA-01", Protocol: "MPC/TLS", Desc: "Private signing vault outputting medium & heavy voucher keys; vouchers settle to USDT 1:1."},
+	{CatalogID: "cash-obsidian", Name: "OBSIDIAN.$", Code: "MOD-10", Rarity: "mythic", YieldType: "usdt", Price: 1150, BaseRate: 19.20, CycleSec: 9, Region: "FRA-09", Protocol: "QUIC/H3", Desc: "Institutional dark-pool engine with accelerated payouts."},
+	{CatalogID: "nft-apex", Name: "APEX.NFT", Code: "MOD-11", Rarity: "legendary", YieldType: "nft", Price: 1680, BaseRate: 8.70, CycleSec: 14, Region: "HEL-01", Protocol: "ZK-RPC", Desc: "Zero-knowledge collector cluster forging Mythic shard runs; shards settle to USDT 1:1."},
+	{CatalogID: "xavero-root", Name: "ROOT.LAVX", Code: "MOD-12", Rarity: "legendary", YieldType: "lavx", Price: 2100, BaseRate: 29.40, CycleSec: 8, Region: "CORE-00", Protocol: "MESH/V3", Desc: "Flagship genesis node wired directly into the Xavero spine."},
 }
 
 var PluginCatalog = []PluginSpec{

@@ -10,6 +10,7 @@ import (
 	"xwallet-server/nft_sql"
 	"xwallet-server/profile_sql"
 	"xwallet-server/stockoracle"
+	"xwallet-server/sync_sql"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -31,6 +32,15 @@ type CardDesignRewardResult struct {
 	Colors []string `json:"colors"`
 }
 
+type ModuleKeyRewardResult struct {
+	CatalogID string `json:"catalogId"`
+	Name      string `json:"name"`
+	Code      string `json:"code"`
+	Rarity    string `json:"rarity"`
+	YieldType string `json:"yieldType"`
+	APIKey    string `json:"apiKey"`
+}
+
 type ActivationResult struct {
 	VoucherType     string                  `json:"voucherType"`
 	Tier            string                  `json:"tier"`
@@ -40,6 +50,7 @@ type ActivationResult struct {
 	Stock           *StockRewardResult      `json:"stock,omitempty"`
 	NFT             *nft_sql.ItemView       `json:"nft,omitempty"`
 	CardDesign      *CardDesignRewardResult `json:"cardDesign,omitempty"`
+	ModuleKey       *ModuleKeyRewardResult  `json:"moduleKey,omitempty"`
 	Compensated     bool                    `json:"compensated,omitempty"`
 }
 
@@ -296,6 +307,41 @@ func ActivateAnyVoucher(ctx context.Context, pool *pgxpool.Pool, id, userID int)
 			}
 		}
 
+		if err := tx.Commit(ctx); err != nil {
+			return ActivationResult{}, err
+		}
+		return res, nil
+
+	case "module_key":
+		var meta struct {
+			CatalogID string `json:"catalogId"`
+		}
+		if len(v.Meta) > 0 {
+			_ = json.Unmarshal(v.Meta, &meta)
+		}
+		spec, ok := sync_sql.FindModule(meta.CatalogID)
+		if !ok {
+			return ActivationResult{}, ErrVoucherNotFound
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM user_vouchers WHERE id = $1 AND user_id = $2;`, v.ID, userID); err != nil {
+			return ActivationResult{}, err
+		}
+		key, err := sync_sql.GrantAPIKeyTx(ctx, tx, userID, spec.CatalogID)
+		if err != nil {
+			return ActivationResult{}, err
+		}
+		if err := LogVoucherClaim(ctx, tx, userID, "module_key", spec.Price, v.Source); err != nil {
+			return ActivationResult{}, err
+		}
+		res.CreditAmount = spec.Price
+		res.ModuleKey = &ModuleKeyRewardResult{
+			CatalogID: spec.CatalogID,
+			Name:      spec.Name,
+			Code:      spec.Code,
+			Rarity:    spec.Rarity,
+			YieldType: spec.YieldType,
+			APIKey:    key.APIKey,
+		}
 		if err := tx.Commit(ctx); err != nil {
 			return ActivationResult{}, err
 		}

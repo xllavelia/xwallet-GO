@@ -32,6 +32,7 @@ type BPReward struct {
 	Rarity       string  `json:"rarity,omitempty"`
 	Count        int     `json:"count,omitempty"`
 	Pack         string  `json:"pack,omitempty"`
+	CatalogID    string  `json:"catalogId,omitempty"`
 }
 
 type BPLevelRewards struct {
@@ -125,6 +126,8 @@ func BPFormatReward(r BPReward) string {
 		return fmt.Sprintf("$%s fee · %dd", bpNum(r.Value), r.Days)
 	case "case":
 		return bpCaseTitle(r.Case) + " case"
+	case "api_key":
+		return "API key"
 	}
 	return r.Kind
 }
@@ -200,6 +203,7 @@ type BPCaseEntry struct {
 	Label        string  `json:"label,omitempty"`
 	Display      string  `json:"display"`
 	Chance       int     `json:"chance"`
+	CatalogID    string  `json:"catalogId,omitempty"`
 }
 
 type BPCaseDef struct {
@@ -258,7 +262,8 @@ func bpBuildCases() map[string]BPCaseDef {
 				bpc("ref", 20, 0, 20),
 				bpc("lavx", 3, 0, 20),
 				bpc("fee", 20, 4, 20),
-				bpc("cash", 10, 0, 10),
+				bpc("cash", 10, 0, 7),
+				bpAPIKeyEntry("cash-nano", 3),
 				bpCustomEntry("custom_20", 5),
 				bpc("fee", 100, 7, 3),
 				bpCustomEntry("custom_50", 2),
@@ -270,7 +275,8 @@ func bpBuildCases() map[string]BPCaseDef {
 				bpc("cash", 10, 0, 17),
 				bpc("ref", 40, 0, 14),
 				bpc("lavx", 6, 0, 19),
-				bpc("fee", 40, 4, 14),
+				bpc("fee", 40, 4, 12),
+				bpAPIKeyEntry("lavx-relay", 2),
 				bpc("cash", 25, 0, 9),
 				bpc("ref", 25, 0, 7),
 				bpCaseCosmetic("card-silver", 5),
@@ -288,7 +294,8 @@ func bpBuildCases() map[string]BPCaseDef {
 				bpc("cash", 25, 0, 18),
 				bpc("ref", 80, 0, 15),
 				bpc("lavx", 10, 0, 18),
-				bpc("fee", 100, 5, 15),
+				bpc("fee", 100, 5, 12),
+				bpAPIKeyEntry("vch-mint", 3),
 				bpc("cash", 50, 0, 10),
 				bpCaseCosmetic("card-gold", 8),
 				bpc("fee", 300, 10, 5),
@@ -304,7 +311,8 @@ func bpBuildCases() map[string]BPCaseDef {
 				bpc("cash", 50, 0, 18),
 				bpc("ref", 120, 0, 15),
 				bpc("lavx", 15, 0, 18),
-				bpc("fee", 250, 7, 15),
+				bpc("fee", 250, 7, 12),
+				bpAPIKeyEntry("lavx-core", 3),
 				bpc("cash", 100, 0, 10),
 				bpCaseCosmetic("card-platinum", 6),
 				bpc("fee", 500, 10, 5),
@@ -321,7 +329,8 @@ func bpBuildCases() map[string]BPCaseDef {
 				bpc("cash", 100, 0, 18),
 				bpc("ref", 160, 0, 15),
 				bpc("lavx", 20, 0, 18),
-				bpc("fee", 500, 10, 15),
+				bpc("fee", 500, 10, 13),
+				bpAPIKeyEntry("cash-obsidian", 2),
 				bpc("cash", 250, 0, 10),
 				bpCaseCosmetic("card-supernova", 5),
 				bpc("fee", 1000, 30, 5),
@@ -339,7 +348,8 @@ func bpBuildCases() map[string]BPCaseDef {
 				bpc("cash", 500, 0, 20),
 				bpc("ref", 200, 0, 20),
 				bpc("lavx", 30, 0, 20),
-				bpc("fee", 2000, 30, 20),
+				bpc("fee", 2000, 30, 18),
+				bpAPIKeyEntry("xavero-root", 2),
 				bpc("lavx", 70, 0, 4),
 				bpc("cash", 700, 0, 5),
 				bpc("fee", 5000, 30, 5),

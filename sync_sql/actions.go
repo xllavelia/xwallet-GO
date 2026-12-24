@@ -56,6 +56,32 @@ func hexSlot(slot int) string {
 	return fmt.Sprintf("0x%02X", slot)
 }
 
+// GrantAPIKeyTx mints a Sync module API key for rewards, vouchers, and Battle Pass drops.
+// The caller owns the transaction, so the key grant is atomic with the reward claim.
+func GrantAPIKeyTx(ctx context.Context, tx pgx.Tx, userID int, catalogID string) (*KeyView, error) {
+	spec, ok := FindModule(catalogID)
+	if !ok {
+		return nil, ErrUnknownModule
+	}
+	if err := ensureProfileTx(ctx, tx, userID); err != nil {
+		return nil, err
+	}
+
+	apiKey := generateAPIKey(spec.Code)
+	var k KeyView
+	err := tx.QueryRow(ctx, `
+		INSERT INTO sync_keys (user_id, catalog_id, api_key)
+		VALUES ($1, $2, $3)
+		RETURNING id, catalog_id, api_key, redeemed, purchased_at, redeemed_at;
+	`, userID, spec.CatalogID, apiKey).Scan(&k.ID, &k.CatalogID, &k.APIKey, &k.Redeemed, &k.PurchasedAt, &k.RedeemedAt)
+	if err != nil {
+		return nil, err
+	}
+
+	_ = addLogTx(ctx, tx, userID, "KEY", spec.Code, fmt.Sprintf("API key minted for %s :: %s", spec.Name, apiKey))
+	return &k, nil
+}
+
 func BuyKey(ctx context.Context, pool *pgxpool.Pool, userID int, catalogID string) (*KeyView, *StateResponse, error) {
 	spec, ok := FindModule(catalogID)
 	if !ok {
@@ -74,18 +100,19 @@ func BuyKey(ctx context.Context, pool *pgxpool.Pool, userID int, catalogID strin
 		return nil, nil, err
 	}
 
-	apiKey := generateAPIKey(spec.Code)
-	var k KeyView
-	err = tx.QueryRow(ctx, `
-		INSERT INTO sync_keys (user_id, catalog_id, api_key)
-		VALUES ($1, $2, $3)
-		RETURNING id, catalog_id, api_key, redeemed, purchased_at, redeemed_at;
-	`, userID, spec.CatalogID, apiKey).Scan(&k.ID, &k.CatalogID, &k.APIKey, &k.Redeemed, &k.PurchasedAt, &k.RedeemedAt)
+	k, err := GrantAPIKeyTx(ctx, tx, userID, spec.CatalogID)
 	if err != nil {
 		return nil, nil, err
 	}
-
-	_ = addLogTx(ctx, tx, userID, "KEY", spec.Code, fmt.Sprintf("API key minted for %s :: %s", spec.Name, apiKey))
+	if err := recordSyncEventTx(ctx, tx, userID, "buy", "Bought "+spec.Name, "USD", -spec.Price,
+		historyFact{Label: "Module", Value: spec.Name},
+		historyFact{Label: "Code", Value: spec.Code},
+		historyFact{Label: "Rarity", Value: historyTitle(spec.Rarity)},
+		historyFact{Label: "Yield", Value: strings.ToUpper(spec.YieldType)},
+		historyFact{Label: "API key", Value: k.APIKey},
+	); err != nil {
+		return nil, nil, err
+	}
 
 	st, err := buildStateTx(ctx, tx, userID)
 	if err != nil {
@@ -94,7 +121,7 @@ func BuyKey(ctx context.Context, pool *pgxpool.Pool, userID int, catalogID strin
 	if err := tx.Commit(ctx); err != nil {
 		return nil, nil, err
 	}
-	return &k, st, nil
+	return k, st, nil
 }
 
 func RedeemKey(ctx context.Context, pool *pgxpool.Pool, userID int, rawKey string) (*NodeView, *StateResponse, error) {
@@ -155,6 +182,16 @@ func RedeemKey(ctx context.Context, pool *pgxpool.Pool, userID int, rawKey strin
 
 	spec, _ := FindModule(catalogID)
 	_ = addLogTx(ctx, tx, userID, "OK", spec.Code, fmt.Sprintf("provisioned %s into staging dock", spec.Name))
+	if err := recordSyncEventTx(ctx, tx, userID, "redeem", "Activated "+spec.Name, "KEY", 1,
+		historyFact{Label: "Module", Value: spec.Name},
+		historyFact{Label: "Code", Value: spec.Code},
+		historyFact{Label: "Rarity", Value: historyTitle(spec.Rarity)},
+		historyFact{Label: "Yield", Value: strings.ToUpper(spec.YieldType)},
+		historyFact{Label: "API key", Value: normalized},
+		historyFact{Label: "Dock", Value: "Staging"},
+	); err != nil {
+		return nil, nil, err
+	}
 
 	st, err := buildStateTx(ctx, tx, userID)
 	if err != nil {
@@ -224,6 +261,12 @@ func MountNode(ctx context.Context, pool *pgxpool.Pool, userID int, nodeID int64
 	} else {
 		_ = addLogTx(ctx, tx, userID, "TX", spec.Code, fmt.Sprintf("mounted %s into slot %s", spec.Name, hexSlot(slot)))
 	}
+	if err := recordSyncEventTx(ctx, tx, userID, "mount", "Mounted "+spec.Name, "MODULE", 1,
+		historyFact{Label: "Module", Value: spec.Name},
+		historyFact{Label: "Slot", Value: hexSlot(slot)},
+	); err != nil {
+		return nil, err
+	}
 
 	st, err := buildStateTx(ctx, tx, userID)
 	if err != nil {
@@ -260,6 +303,12 @@ func UnmountNode(ctx context.Context, pool *pgxpool.Pool, userID int, nodeID int
 	}
 	spec, _ := FindModule(catalogID)
 	_ = addLogTx(ctx, tx, userID, "INFO", spec.Code, fmt.Sprintf("unmounted %s to staging dock", spec.Name))
+	if err := recordSyncEventTx(ctx, tx, userID, "unmount", "Unmounted "+spec.Name, "MODULE", 1,
+		historyFact{Label: "Module", Value: spec.Name},
+		historyFact{Label: "Dock", Value: "Staging"},
+	); err != nil {
+		return nil, err
+	}
 
 	st, err := buildStateTx(ctx, tx, userID)
 	if err != nil {
@@ -292,6 +341,15 @@ func BuyPlugin(ctx context.Context, pool *pgxpool.Pool, userID int, pluginID str
 		return nil, err
 	}
 	_ = addLogTx(ctx, tx, userID, "PLG", pl.Tag, fmt.Sprintf("acquired plugin %s (%s)", pl.Name, pl.Short))
+	if err := recordSyncEventTx(ctx, tx, userID, "buy", "Bought plugin "+pl.Name, "USD", -pl.Price,
+		historyFact{Label: "Plugin", Value: pl.Name},
+		historyFact{Label: "Tag", Value: pl.Tag},
+		historyFact{Label: "Rarity", Value: historyTitle(pl.Rarity)},
+		historyFact{Label: "Bonus", Value: fmt.Sprintf("+%g%%", pl.BonusPct)},
+		historyFact{Label: "Price", Value: historyUSD(pl.Price)},
+	); err != nil {
+		return nil, err
+	}
 
 	st, err := buildStateTx(ctx, tx, userID)
 	if err != nil {
@@ -357,6 +415,12 @@ func AttachPlugin(ctx context.Context, pool *pgxpool.Pool, userID int, nodeID in
 
 	spec, _ := FindModule(catalogID)
 	_ = addLogTx(ctx, tx, userID, "PLG", spec.Code, fmt.Sprintf("injected %s (%s) into %s", pl.Name, pl.Short, spec.Name))
+	if err := recordSyncEventTx(ctx, tx, userID, "attach", "Attached "+pl.Name+" to "+spec.Name, "PLUGIN", 1,
+		historyFact{Label: "Plugin", Value: pl.Name},
+		historyFact{Label: "Node", Value: spec.Name},
+	); err != nil {
+		return nil, err
+	}
 
 	st, err := buildStateTx(ctx, tx, userID)
 	if err != nil {
@@ -409,6 +473,12 @@ func DetachPlugin(ctx context.Context, pool *pgxpool.Pool, userID int, nodeID in
 	spec, _ := FindModule(catalogID)
 	pl, _ := FindPlugin(removed)
 	_ = addLogTx(ctx, tx, userID, "INFO", spec.Code, fmt.Sprintf("ejected %s from %s", pl.Name, spec.Name))
+	if err := recordSyncEventTx(ctx, tx, userID, "detach", "Detached "+pl.Name+" from "+spec.Name, "PLUGIN", 1,
+		historyFact{Label: "Plugin", Value: pl.Name},
+		historyFact{Label: "Node", Value: spec.Name},
+	); err != nil {
+		return nil, err
+	}
 
 	st, err := buildStateTx(ctx, tx, userID)
 	if err != nil {
@@ -490,8 +560,9 @@ func Claim(ctx context.Context, pool *pgxpool.Pool, userID int, nodeID int64) (m
 		}
 	}
 
-	// Credit real USDT (wallets.balance) for USDT and Stock yields
-	usdtCredit := math.Round((deltas["usdt"]+deltas["stock"])*100) / 100
+	// Credit real USDT (wallets.balance) for USDT, Stock, Voucher and NFT yields.
+	// Voucher/NFT modules also keep their claimed_* stats.
+	usdtCredit := math.Round((deltas["usdt"]+deltas["stock"]+deltas["voucher"]+deltas["nft"])*100) / 100
 	if usdtCredit > 0 {
 		if err := wallet_sql.AdjustBalanceTx(ctx, tx, userID, usdtCredit); err != nil {
 			return nil, nil, err
@@ -527,6 +598,13 @@ func Claim(ctx context.Context, pool *pgxpool.Pool, userID int, nodeID int64) (m
 			_ = addLogTx(ctx, tx, userID, "TX", f.spec.Code, fmt.Sprintf("flushed +%.2f %s from %s", f.amount, strings.ToUpper(f.spec.YieldType), f.spec.Name))
 		} else {
 			_ = addLogTx(ctx, tx, userID, "OK", "FLUSH", fmt.Sprintf("batch claim settled across %d node(s)", len(toFlush)))
+		}
+		moduleNames := make([]string, 0, len(toFlush))
+		for _, f := range toFlush {
+			moduleNames = append(moduleNames, f.spec.Name)
+		}
+		if err := recordClaimEventsTx(ctx, tx, userID, moduleNames, deltas); err != nil {
+			return nil, nil, err
 		}
 	}
 
@@ -568,6 +646,13 @@ func UnlockNextSlot(ctx context.Context, pool *pgxpool.Pool, userID int) (*State
 		return nil, err
 	}
 	_ = addLogTx(ctx, tx, userID, "SYS", "GRID", fmt.Sprintf("rack expanded :: slot %s unlocked (-$%.0f)", hexSlot(unlocked), price))
+	if err := recordSyncEventTx(ctx, tx, userID, "unlock", fmt.Sprintf("Unlocked Sync slot %s", hexSlot(unlocked)), "USD", -price,
+		historyFact{Label: "Slot", Value: hexSlot(unlocked)},
+		historyFact{Label: "Rack", Value: fmt.Sprintf("%d / %d slots", unlocked+1, GridTotalSlots)},
+		historyFact{Label: "Price", Value: historyUSD(price)},
+	); err != nil {
+		return nil, err
+	}
 
 	st, err := buildStateTx(ctx, tx, userID)
 	if err != nil {
@@ -612,6 +697,15 @@ func SellNode(ctx context.Context, pool *pgxpool.Pool, userID int, nodeID int64)
 		}
 	}
 	_ = addLogTx(ctx, tx, userID, "INFO", spec.Code, fmt.Sprintf("decommissioned %s (+$%.2f refunded)", spec.Name, refund))
+	if err := recordSyncEventTx(ctx, tx, userID, "sell", "Sold "+spec.Name, "USD", refund,
+		historyFact{Label: "Module", Value: spec.Name},
+		historyFact{Label: "Code", Value: spec.Code},
+		historyFact{Label: "Original price", Value: historyUSD(spec.Price)},
+		historyFact{Label: "Refund rate", Value: fmt.Sprintf("%.0f%%", SellRefundRatio*100)},
+		historyFact{Label: "Plugins returned", Value: fmt.Sprintf("%d", len(plugins))},
+	); err != nil {
+		return 0, nil, err
+	}
 
 	st, err := buildStateTx(ctx, tx, userID)
 	if err != nil {

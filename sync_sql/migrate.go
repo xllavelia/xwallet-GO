@@ -63,6 +63,18 @@ func MigrateSyncSchema(ctx context.Context, pool *pgxpool.Pool) error {
 		created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 	);
 	CREATE INDEX IF NOT EXISTS idx_sync_logs_user_id ON sync_logs (user_id, id DESC);
+
+	CREATE TABLE IF NOT EXISTS sync_events (
+		id         BIGSERIAL PRIMARY KEY,
+		user_id    INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		kind       VARCHAR(24) NOT NULL,
+		title      TEXT NOT NULL,
+		asset      VARCHAR(16) NOT NULL,
+		amount     DOUBLE PRECISION NOT NULL DEFAULT 0,
+		facts      JSONB NOT NULL DEFAULT '[]'::jsonb,
+		created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+	);
+	CREATE INDEX IF NOT EXISTS idx_sync_events_user_id ON sync_events (user_id, id DESC);
 	`
 	_, err := pool.Exec(ctx, sqlQuery)
 	return err

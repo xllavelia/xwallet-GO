@@ -21,6 +21,7 @@ type RewardsStats struct {
 	EarnedRefXp     int     `json:"earnedRefXp"`
 	EarnedPassXp    int     `json:"earnedPassXp"`
 	VouchersGranted int     `json:"vouchersGranted"`
+	APIKeysGranted  int     `json:"apiKeysGranted"`
 }
 
 type StateResponse struct {
@@ -95,6 +96,8 @@ func buildStats(catalog []DayReward, claimed int) RewardsStats {
 				s.EarnedRefXp += int(c.Value)
 			case "pass_xp":
 				s.EarnedPassXp += int(c.Value)
+			case "api_key":
+				s.APIKeysGranted++
 			}
 		}
 	}

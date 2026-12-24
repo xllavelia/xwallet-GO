@@ -8,4 +8,4 @@ const allowedVoucherTypesSQL = `'fee_discount', 'fee_free',
 			'usdt_credit', 'lavx_credit', 'ref_xp_credit',
 			'xp_boost', 'fee_boost',
 			'custom_free', 'custom_20', 'custom_50',
-			'stock_grant', 'nft_gift', 'card_design'`
+			'stock_grant', 'nft_gift', 'card_design', 'module_key'`

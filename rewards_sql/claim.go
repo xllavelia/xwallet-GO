@@ -10,6 +10,7 @@ import (
 	"xwallet-server/battlepass_sql"
 	"xwallet-server/nft_sql"
 	"xwallet-server/prime_sql"
+	"xwallet-server/sync_sql"
 	"xwallet-server/user_vouchers_sql"
 )
 
@@ -128,6 +129,8 @@ UPDATE referrals SET ref_xp = ref_xp + $1 WHERE user_id = $2;
 `, int64(comp.Value), userID)
 		case "pass_xp":
 			_, err = battlepass_sql.BPAwardXPTx(ctx, tx, userID, int(comp.Value))
+		case "api_key":
+			_, err = sync_sql.GrantAPIKeyTx(ctx, tx, userID, comp.CatalogID)
 		default:
 			err = nil
 		}
