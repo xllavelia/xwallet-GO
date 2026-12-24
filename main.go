@@ -19,6 +19,8 @@ import (
 	"xwallet-server/bankcards_sql"
 	"xwallet-server/battlepass_http"
 	"xwallet-server/battlepass_sql"
+	"xwallet-server/blackjack_http"
+	"xwallet-server/blackjack_sql"
 	"xwallet-server/card_history_sql"
 	"xwallet-server/card_http"
 	"xwallet-server/card_sql"
@@ -45,6 +47,8 @@ import (
 	"xwallet-server/pixel_engine"
 	"xwallet-server/pixel_http"
 	"xwallet-server/pixel_sql"
+	"xwallet-server/poker_http"
+	"xwallet-server/poker_sql"
 	"xwallet-server/positions_engine"
 	"xwallet-server/positions_http"
 	"xwallet-server/positions_sql"
@@ -65,14 +69,12 @@ import (
 	"xwallet-server/savings_http"
 	"xwallet-server/savings_sql"
 	"xwallet-server/slots_http"
-	"xwallet-server/blackjack_http"
-	"xwallet-server/blackjack_sql"
-	"xwallet-server/poker_http"
-	"xwallet-server/poker_sql"
 	"xwallet-server/slots_sql"
 	"xwallet-server/stockoracle"
 	"xwallet-server/stocks_http"
 	"xwallet-server/stocks_sql"
+	"xwallet-server/sync_http"
+	"xwallet-server/sync_sql"
 	"xwallet-server/ticket_http"
 	"xwallet-server/ticket_sql"
 	"xwallet-server/transfer_http"
@@ -280,6 +282,9 @@ func main() {
 	if err := announcements_sql.MigrateSchema(ctx, pool); err != nil {
 		log.Fatal("announcements schema migration: ", err)
 	}
+	if err := sync_sql.MigrateSyncSchema(ctx, pool); err != nil {
+		log.Fatal("sync schema migration: ", err)
+	}
 
 	log.Println("all tables ready")
 
@@ -446,7 +451,6 @@ func main() {
 	http.HandleFunc("/blackjack/state", auth_http.WithCORS(auth_http.RequireAuth(pool, blackjack_http.StateHandler(pool))))
 	http.HandleFunc("/blackjack/deal", auth_http.WithCORS(auth_http.RequireAuth(pool, blackjack_http.DealHandler(pool))))
 	http.HandleFunc("/blackjack/action", auth_http.WithCORS(auth_http.RequireAuth(pool, blackjack_http.ActionHandler(pool))))
-
 	http.HandleFunc("/poker/create", auth_http.WithCORS(auth_http.RequireAuth(pool, poker_http.CreateHandler(pool))))
 	http.HandleFunc("/poker/state", auth_http.WithCORS(auth_http.RequireAuth(pool, poker_http.StateHandler(pool))))
 	http.HandleFunc("/poker/action", auth_http.WithCORS(auth_http.RequireAuth(pool, poker_http.ActionHandler(pool))))
@@ -456,7 +460,6 @@ func main() {
 	http.HandleFunc("/poker/leave", auth_http.WithCORS(auth_http.RequireAuth(pool, poker_http.LeaveHandler(pool))))
 	http.HandleFunc("/poker/step", auth_http.WithCORS(auth_http.RequireAuth(pool, poker_http.StepHandler(pool))))
 	http.HandleFunc("/poker/undo", auth_http.WithCORS(auth_http.RequireAuth(pool, poker_http.UndoHandler(pool))))
-
 	http.HandleFunc("/nord/state", auth_http.WithCORS(auth_http.RequireAuth(pool, nord_http.StateHandler(pool))))
 	http.HandleFunc("/nord/shop/buy", auth_http.WithCORS(auth_http.RequireAuth(pool, nord_http.BuyHandler(pool))))
 	http.HandleFunc("/nord/shop/sell", auth_http.WithCORS(auth_http.RequireAuth(pool, nord_http.SellHandler(pool))))
@@ -465,6 +468,17 @@ func main() {
 	http.HandleFunc("/nord/wire/connect", auth_http.WithCORS(auth_http.RequireAuth(pool, nord_http.ConnectHandler(pool))))
 	http.HandleFunc("/nord/wire/disconnect", auth_http.WithCORS(auth_http.RequireAuth(pool, nord_http.DisconnectHandler(pool))))
 	http.HandleFunc("/nord/exchange", auth_http.WithCORS(auth_http.RequireAuth(pool, nord_http.ExchangeHandler(pool))))
+	http.HandleFunc("/sync/state", auth_http.WithCORS(auth_http.RequireAuth(pool, sync_http.StateHandler(pool))))
+	http.HandleFunc("/sync/keys/buy", auth_http.WithCORS(auth_http.RequireAuth(pool, sync_http.BuyKeyHandler(pool))))
+	http.HandleFunc("/sync/keys/redeem", auth_http.WithCORS(auth_http.RequireAuth(pool, sync_http.RedeemKeyHandler(pool))))
+	http.HandleFunc("/sync/nodes/mount", auth_http.WithCORS(auth_http.RequireAuth(pool, sync_http.MountNodeHandler(pool))))
+	http.HandleFunc("/sync/nodes/unmount", auth_http.WithCORS(auth_http.RequireAuth(pool, sync_http.UnmountNodeHandler(pool))))
+	http.HandleFunc("/sync/nodes/sell", auth_http.WithCORS(auth_http.RequireAuth(pool, sync_http.SellNodeHandler(pool))))
+	http.HandleFunc("/sync/plugins/buy", auth_http.WithCORS(auth_http.RequireAuth(pool, sync_http.BuyPluginHandler(pool))))
+	http.HandleFunc("/sync/plugins/attach", auth_http.WithCORS(auth_http.RequireAuth(pool, sync_http.AttachPluginHandler(pool))))
+	http.HandleFunc("/sync/plugins/detach", auth_http.WithCORS(auth_http.RequireAuth(pool, sync_http.DetachPluginHandler(pool))))
+	http.HandleFunc("/sync/claim", auth_http.WithCORS(auth_http.RequireAuth(pool, sync_http.ClaimHandler(pool))))
+	http.HandleFunc("/sync/slots/unlock", auth_http.WithCORS(auth_http.RequireAuth(pool, sync_http.UnlockSlotHandler(pool))))
 
 	http.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("ok"))
@@ -568,4 +582,3 @@ func gzipMiddleware(next http.Handler) http.Handler {
 		next.ServeHTTP(grw, r)
 	})
 }
-
