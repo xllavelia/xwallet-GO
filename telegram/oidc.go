@@ -12,6 +12,7 @@ import (
 	"io"
 	"log"
 	"math/big"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -60,7 +61,7 @@ type OIDCConfig struct {
 	RedirectURI  string
 }
 
-func oidcConfigFromEnv() (OIDCConfig, error) {
+func oidcConfigFromEnv(requestHost string) (OIDCConfig, error) {
 	issuer := strings.TrimRight(strings.TrimSpace(os.Getenv("TELEGRAM_OIDC_ISSUER")), "/")
 	if issuer == "" {
 		issuer = defaultOIDCIssuer
@@ -75,7 +76,7 @@ func oidcConfigFromEnv() (OIDCConfig, error) {
 		}
 	}
 	secret := strings.TrimSpace(os.Getenv("TELEGRAM_OIDC_CLIENT_SECRET"))
-	redirectURI := oidcRedirectURIFromEnv()
+	redirectURI := oidcRedirectURI(requestHost)
 	if clientID == "" || secret == "" {
 		return OIDCConfig{}, errors.New("telegram login is not configured")
 	}
@@ -87,16 +88,23 @@ func oidcConfigFromEnv() (OIDCConfig, error) {
 	}, nil
 }
 
-// oidcRedirectURIFromEnv returns the callback URL registered in BotFather.
+// oidcRedirectURI returns the callback URL registered in BotFather.
 //
 // Telegram answers "redirect_uri required" for any redirect_uri whose host is
-// not in the bot's Allowed URLs, so an optional TELEGRAM_OIDC_REDIRECT_URI
-// override must never be able to break the production flow. The canonical
-// production callback is always used for xwallet-v.vercel.app. Localhost
-// overrides are honoured only outside Render (for local development).
-func oidcRedirectURIFromEnv() string {
+// not in the bot's Allowed URLs. The production backend is never served from
+// localhost, so for every non-local request the canonical production callback
+// is used unconditionally, regardless of TELEGRAM_OIDC_REDIRECT_URI. A local
+// override is honoured only when the backend itself is called on localhost,
+// which keeps local development possible without risking production.
+func oidcRedirectURI(requestHost string) string {
 	raw := strings.Trim(strings.TrimSpace(os.Getenv("TELEGRAM_OIDC_REDIRECT_URI")), `"'`)
 	if raw == "" {
+		return defaultOIDCRedirectURI
+	}
+	if !isLocalRequestHost(requestHost) {
+		if raw != defaultOIDCRedirectURI {
+			log.Printf("telegram oidc: ignoring TELEGRAM_OIDC_REDIRECT_URI %q for non-local request; using %s", raw, defaultOIDCRedirectURI)
+		}
 		return defaultOIDCRedirectURI
 	}
 	u, err := url.Parse(raw)
@@ -112,11 +120,49 @@ func oidcRedirectURIFromEnv() string {
 		log.Printf("telegram oidc: TELEGRAM_OIDC_REDIRECT_URI path must be /telegram/callback; using %s", defaultOIDCRedirectURI)
 		return defaultOIDCRedirectURI
 	}
-	if (host == "localhost" || host == "127.0.0.1") && os.Getenv("RENDER") == "" {
+	if host == "localhost" || host == "127.0.0.1" || host == "::1" {
 		return raw
 	}
 	log.Printf("telegram oidc: ignoring TELEGRAM_OIDC_REDIRECT_URI %q: host is not registered in BotFather; using %s", raw, defaultOIDCRedirectURI)
 	return defaultOIDCRedirectURI
+}
+
+func isLocalRequestHost(hostport string) bool {
+	host := strings.TrimSpace(hostport)
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.Trim(strings.ToLower(host), "[]")
+	return host == "localhost" || host == "127.0.0.1" || host == "::1"
+}
+
+// OIDCConfigHandler exposes the non-secret OIDC client settings so deployment
+// and BotFather configuration can be checked without signing in.
+func OIDCConfigHandler() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", http.MethodGet)
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+			return
+		}
+		cfg, err := oidcConfigFromEnv(r.Host)
+		if err != nil {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"configured":  false,
+				"redirectUri": defaultOIDCRedirectURI,
+			})
+			return
+		}
+		envRedirect := strings.Trim(strings.TrimSpace(os.Getenv("TELEGRAM_OIDC_REDIRECT_URI")), `"'`)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"configured":     true,
+			"issuer":         cfg.Issuer,
+			"clientId":       cfg.ClientID,
+			"redirectUri":    cfg.RedirectURI,
+			"envRedirectUri": envRedirect,
+			"localRequest":   isLocalRequestHost(r.Host),
+		})
+	}
 }
 
 // flexInt64 accepts both JSON numbers and numeric strings.
@@ -384,7 +430,7 @@ func OIDCStartHandler(pool *pgxpool.Pool) http.HandlerFunc {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 			return
 		}
-		cfg, err := oidcConfigFromEnv()
+		cfg, err := oidcConfigFromEnv(r.Host)
 		if err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Telegram login is not configured on the server yet"})
 			return
@@ -444,7 +490,7 @@ func OIDCCallbackHandler(pool *pgxpool.Pool) http.HandlerFunc {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 			return
 		}
-		cfg, err := oidcConfigFromEnv()
+		cfg, err := oidcConfigFromEnv(r.Host)
 		if err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Telegram login is not configured on the server yet"})
 			return

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,40 +23,41 @@ const (
 	testOIDCRedirectURI  = "https://xwallet-v.vercel.app/telegram/callback"
 )
 
-func TestOIDCRedirectURIFromEnv(t *testing.T) {
+const testRenderHost = "xwallet-go-cd6c.onrender.com"
+
+func TestOIDCRedirectURI(t *testing.T) {
 	cases := []struct {
-		name   string
-		env    string
-		render bool
-		want   string
+		name        string
+		env         string
+		requestHost string
+		want        string
 	}{
-		{"empty", "", false, defaultOIDCRedirectURI},
-		{"canonical", "https://xwallet-v.vercel.app/telegram/callback", false, defaultOIDCRedirectURI},
-		{"canonical quoted", `"https://xwallet-v.vercel.app/telegram/callback"`, false, defaultOIDCRedirectURI},
-		{"canonical trailing slash", "https://xwallet-v.vercel.app/telegram/callback/", false, defaultOIDCRedirectURI},
-		{"origin only", "https://xwallet-v.vercel.app", false, defaultOIDCRedirectURI},
-		{"other path", "https://xwallet-v.vercel.app/other", false, defaultOIDCRedirectURI},
-		{"query", "https://xwallet-v.vercel.app/telegram/callback?x=1", false, defaultOIDCRedirectURI},
-		{"no scheme", "xwallet-v.vercel.app/telegram/callback", false, defaultOIDCRedirectURI},
-		{"spaces", "   ", false, defaultOIDCRedirectURI},
-		{"backend host", "https://xwallet-go-cd6c.onrender.com/telegram/callback", false, defaultOIDCRedirectURI},
-		{"unregistered host", "https://example.com/telegram/callback", false, defaultOIDCRedirectURI},
-		{"http production", "http://xwallet-v.vercel.app/telegram/callback", false, defaultOIDCRedirectURI},
-		{"localhost local dev", "http://localhost:5173/telegram/callback", false, "http://localhost:5173/telegram/callback"},
-		{"127 local dev", "http://127.0.0.1:5173/telegram/callback", false, "http://127.0.0.1:5173/telegram/callback"},
-		{"localhost on render", "http://localhost:5173/telegram/callback", true, defaultOIDCRedirectURI},
-		{"canonical on render", "https://xwallet-v.vercel.app/telegram/callback", true, defaultOIDCRedirectURI},
+		{"empty", "", testRenderHost, defaultOIDCRedirectURI},
+		{"canonical", testOIDCRedirectURI, testRenderHost, defaultOIDCRedirectURI},
+		{"canonical quoted", `"https://xwallet-v.vercel.app/telegram/callback"`, testRenderHost, defaultOIDCRedirectURI},
+		{"canonical trailing slash", "https://xwallet-v.vercel.app/telegram/callback/", testRenderHost, defaultOIDCRedirectURI},
+		{"origin only", "https://xwallet-v.vercel.app", testRenderHost, defaultOIDCRedirectURI},
+		{"other path", "https://xwallet-v.vercel.app/other", testRenderHost, defaultOIDCRedirectURI},
+		{"query", "https://xwallet-v.vercel.app/telegram/callback?x=1", testRenderHost, defaultOIDCRedirectURI},
+		{"no scheme", "xwallet-v.vercel.app/telegram/callback", testRenderHost, defaultOIDCRedirectURI},
+		{"spaces", "   ", testRenderHost, defaultOIDCRedirectURI},
+		{"backend host", "https://xwallet-go-cd6c.onrender.com/telegram/callback", testRenderHost, defaultOIDCRedirectURI},
+		{"unregistered host", "https://example.com/telegram/callback", testRenderHost, defaultOIDCRedirectURI},
+		{"http production", "http://xwallet-v.vercel.app/telegram/callback", testRenderHost, defaultOIDCRedirectURI},
+		{"localhost env on production", "http://localhost:5173/telegram/callback", testRenderHost, defaultOIDCRedirectURI},
+		{"127 env on production", "http://127.0.0.1:5173/telegram/callback", testRenderHost, defaultOIDCRedirectURI},
+		{"localhost env on LAN host", "http://localhost:5173/telegram/callback", "192.168.1.10:8080", defaultOIDCRedirectURI},
+		{"localhost local dev", "http://localhost:5173/telegram/callback", "localhost:8080", "http://localhost:5173/telegram/callback"},
+		{"127 local dev", "http://127.0.0.1:5173/telegram/callback", "127.0.0.1:8080", "http://127.0.0.1:5173/telegram/callback"},
+		{"ipv6 local dev", "http://localhost:5173/telegram/callback", "[::1]:8080", "http://localhost:5173/telegram/callback"},
+		{"canonical local dev", testOIDCRedirectURI, "localhost:8080", defaultOIDCRedirectURI},
+		{"bad env local dev", "http://example.com/callback", "localhost:8080", defaultOIDCRedirectURI},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("TELEGRAM_OIDC_REDIRECT_URI", tc.env)
-			if tc.render {
-				t.Setenv("RENDER", "true")
-			} else {
-				t.Setenv("RENDER", "")
-			}
-			if got := oidcRedirectURIFromEnv(); got != tc.want {
-				t.Fatalf("oidcRedirectURIFromEnv() = %q, want %q", got, tc.want)
+			if got := oidcRedirectURI(tc.requestHost); got != tc.want {
+				t.Fatalf("oidcRedirectURI(%q) = %q, want %q", tc.requestHost, got, tc.want)
 			}
 		})
 	}
@@ -64,11 +66,10 @@ func TestOIDCRedirectURIFromEnv(t *testing.T) {
 func TestOIDCStartURLContainsRegisteredRedirect(t *testing.T) {
 	t.Setenv("TELEGRAM_OIDC_CLIENT_ID", testOIDCClientID)
 	t.Setenv("TELEGRAM_OIDC_CLIENT_SECRET", testOIDCClientSecret)
-	t.Setenv("TELEGRAM_OIDC_REDIRECT_URI", "https://wrong.example/callback")
+	t.Setenv("TELEGRAM_OIDC_REDIRECT_URI", "http://localhost:5173/telegram/callback")
 	t.Setenv("TELEGRAM_OIDC_ISSUER", "")
-	t.Setenv("RENDER", "true")
 
-	cfg, err := oidcConfigFromEnv()
+	cfg, err := oidcConfigFromEnv(testRenderHost)
 	if err != nil {
 		t.Fatalf("oidcConfigFromEnv error: %v", err)
 	}
@@ -86,6 +87,40 @@ func TestOIDCStartURLContainsRegisteredRedirect(t *testing.T) {
 	}
 	if got := authURL.Query().Get("redirect_uri"); got != defaultOIDCRedirectURI {
 		t.Fatalf("redirect_uri = %q, want %q", got, defaultOIDCRedirectURI)
+	}
+}
+
+func TestOIDCConfigHandler(t *testing.T) {
+	t.Setenv("TELEGRAM_OIDC_CLIENT_ID", testOIDCClientID)
+	t.Setenv("TELEGRAM_OIDC_CLIENT_SECRET", testOIDCClientSecret)
+	t.Setenv("TELEGRAM_OIDC_REDIRECT_URI", "http://localhost:5173/telegram/callback")
+	t.Setenv("TELEGRAM_OIDC_ISSUER", "")
+
+	req := httptest.NewRequest(http.MethodGet, "https://"+testRenderHost+"/telegram/oidc/config", nil)
+	req.Host = testRenderHost
+	rec := httptest.NewRecorder()
+	OIDCConfigHandler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	var body struct {
+		Configured     bool   `json:"configured"`
+		ClientID       string `json:"clientId"`
+		RedirectURI    string `json:"redirectUri"`
+		EnvRedirectURI string `json:"envRedirectUri"`
+		LocalRequest   bool   `json:"localRequest"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode response: %v (%s)", err, rec.Body.String())
+	}
+	if !body.Configured || body.ClientID != testOIDCClientID || body.RedirectURI != defaultOIDCRedirectURI || body.LocalRequest {
+		t.Fatalf("unexpected config response: %+v", body)
+	}
+	if body.EnvRedirectURI != "http://localhost:5173/telegram/callback" {
+		t.Fatalf("envRedirectUri = %q", body.EnvRedirectURI)
+	}
+	if strings.Contains(rec.Body.String(), testOIDCClientSecret) {
+		t.Fatal("config response leaked the client secret")
 	}
 }
 
