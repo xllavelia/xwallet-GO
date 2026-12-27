@@ -34,3 +34,29 @@ func RequireXId(pool *pgxpool.Pool, next http.HandlerFunc) http.HandlerFunc {
 		next(w, r)
 	}
 }
+
+func XIdStatusHandler(pool *pgxpool.Pool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		target := r.URL.Query().Get("playerId")
+		if target == "" {
+			if user, ok := UserFromContext(r); ok {
+				target = user.PlayerID
+			}
+		}
+		if target == "" {
+			http.Error(w, "playerId is required", http.StatusBadRequest)
+			return
+		}
+		info, err := users_sql.GetXIdSealByPlayerID(r.Context(), pool, target)
+		if err != nil {
+			http.Error(w, "user not found", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(info)
+	}
+}

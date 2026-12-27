@@ -75,6 +75,7 @@ import (
 	"xwallet-server/stocks_sql"
 	"xwallet-server/sync_http"
 	"xwallet-server/sync_sql"
+	"xwallet-server/telegram"
 	"xwallet-server/ticket_http"
 	"xwallet-server/ticket_sql"
 	"xwallet-server/transfer_http"
@@ -159,6 +160,9 @@ func main() {
 	}
 	if err := users_sql.MigrateXIdColumn(ctx, pool); err != nil {
 		log.Fatal("users xid_verified migration: ", err)
+	}
+	if err := telegram.Migrate(ctx, pool); err != nil {
+		log.Fatal("telegram_links table: ", err)
 	}
 	if err := promo_sql.CreatePromoCodesTable(ctx, pool); err != nil {
 		log.Fatal("promo_codes table: ", err)
@@ -302,6 +306,11 @@ func main() {
 	http.HandleFunc("/auth/login", auth_http.WithCORS(auth_http.LoginHandler(pool)))
 	http.HandleFunc("/auth/generate-id", auth_http.WithCORS(auth_http.GenerateIDHandler(pool)))
 	http.HandleFunc("/auth/me", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.MeHandler(pool))))
+	http.HandleFunc("/xid/status", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.XIdStatusHandler(pool))))
+	http.HandleFunc("/telegram/link", auth_http.WithCORS(auth_http.RequireAuth(pool, telegram.LinkHandler(pool))))
+	http.HandleFunc("/telegram/verify/status", auth_http.WithCORS(auth_http.RequireAuth(pool, telegram.VerifyStatusHandler(pool))))
+	http.HandleFunc("/telegram/verify/send", auth_http.WithCORS(auth_http.RequireAuth(pool, telegram.SendCodeHandler(pool))))
+	http.HandleFunc("/telegram/verify/confirm", auth_http.WithCORS(auth_http.RequireAuth(pool, telegram.ConfirmCodeHandler(pool))))
 	http.HandleFunc("/auth/delete-account", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.DeleteAccountHandler(pool))))
 	profile_http.RegisterRoutes(http.DefaultServeMux, pool)
 	http.HandleFunc("/wallet", auth_http.WithCORS(auth_http.RequireAuth(pool, wallet_http.GetWalletHandler(pool))))
@@ -380,18 +389,18 @@ func main() {
 	http.HandleFunc("/rocket/cashout", auth_http.WithCORS(auth_http.RequireAuth(pool, rocket_http.CashoutHandler(pool))))
 	http.HandleFunc("/p2p/listings", auth_http.WithCORS(auth_http.RequireAuth(pool, p2p_http.ListListingsHandler(pool))))
 	http.HandleFunc("/p2p/listings/detail", auth_http.WithCORS(auth_http.RequireAuth(pool, p2p_http.ListingDetailHandler(pool))))
-	http.HandleFunc("/p2p/my-listings", auth_http.WithCORS(auth_http.RequireAuth(pool, p2p_http.MyListingsHandler(pool))))
-	http.HandleFunc("/p2p/listings/create", auth_http.WithCORS(auth_http.RequireAuth(pool, p2p_http.CreateListingHandler(pool))))
-	http.HandleFunc("/p2p/listings/close", auth_http.WithCORS(auth_http.RequireAuth(pool, p2p_http.CloseListingHandler(pool))))
+	http.HandleFunc("/p2p/my-listings", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, p2p_http.MyListingsHandler(pool)))))
+	http.HandleFunc("/p2p/listings/create", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, p2p_http.CreateListingHandler(pool)))))
+	http.HandleFunc("/p2p/listings/close", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, p2p_http.CloseListingHandler(pool)))))
 	http.HandleFunc("/p2p/market-price", auth_http.WithCORS(auth_http.RequireAuth(pool, p2p_http.MarketPriceHandler(pool))))
-	http.HandleFunc("/p2p/merchant/status", auth_http.WithCORS(auth_http.RequireAuth(pool, p2p_http.MerchantStatusHandler(pool))))
-	http.HandleFunc("/p2p/merchant/apply", auth_http.WithCORS(auth_http.RequireAuth(pool, p2p_http.BecomeMerchantHandler(pool))))
-	http.HandleFunc("/p2p/merchant/withdraw", auth_http.WithCORS(auth_http.RequireAuth(pool, p2p_http.WithdrawDepositHandler(pool))))
-	http.HandleFunc("/p2p/deals/create", auth_http.WithCORS(auth_http.RequireAuth(pool, p2p_http.CreateDealHandler(pool))))
-	http.HandleFunc("/p2p/deals/confirm", auth_http.WithCORS(auth_http.RequireAuth(pool, p2p_http.ConfirmDealHandler(pool))))
-	http.HandleFunc("/p2p/deals/cancel", auth_http.WithCORS(auth_http.RequireAuth(pool, p2p_http.CancelDealHandler(pool))))
-	http.HandleFunc("/p2p/deals/my", auth_http.WithCORS(auth_http.RequireAuth(pool, p2p_http.MyDealsHandler(pool))))
-	http.HandleFunc("/p2p/deals/detail", auth_http.WithCORS(auth_http.RequireAuth(pool, p2p_http.DealDetailHandler(pool))))
+	http.HandleFunc("/p2p/merchant/status", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, p2p_http.MerchantStatusHandler(pool)))))
+	http.HandleFunc("/p2p/merchant/apply", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, p2p_http.BecomeMerchantHandler(pool)))))
+	http.HandleFunc("/p2p/merchant/withdraw", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, p2p_http.WithdrawDepositHandler(pool)))))
+	http.HandleFunc("/p2p/deals/create", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, p2p_http.CreateDealHandler(pool)))))
+	http.HandleFunc("/p2p/deals/confirm", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, p2p_http.ConfirmDealHandler(pool)))))
+	http.HandleFunc("/p2p/deals/cancel", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, p2p_http.CancelDealHandler(pool)))))
+	http.HandleFunc("/p2p/deals/my", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, p2p_http.MyDealsHandler(pool)))))
+	http.HandleFunc("/p2p/deals/detail", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, p2p_http.DealDetailHandler(pool)))))
 	http.HandleFunc("/bankcards/withdraw", auth_http.WithCORS(auth_http.RequireAuth(pool, bankcards_http.WithdrawHandler(pool))))
 	http.HandleFunc("/positions/open-time", auth_http.WithCORS(auth_http.RequireAuth(pool, positions_http.OpenTimeTradeHandler(pool))))
 	http.HandleFunc("/commodities/catalog", auth_http.WithCORS(auth_http.RequireAuth(pool, commodities_http.CatalogHandler(pool))))
@@ -407,16 +416,16 @@ func main() {
 	http.HandleFunc("/rewards/claim", auth_http.WithCORS(auth_http.RequireAuth(pool, rewards_http.ClaimHandler(pool))))
 	http.HandleFunc("/nft/state", auth_http.WithCORS(auth_http.RequireAuth(pool, nft_http.StateHandler(pool))))
 	http.HandleFunc("/nft/market", auth_http.WithCORS(auth_http.RequireAuth(pool, nft_http.MarketHandler(pool))))
-	http.HandleFunc("/nft/collect", auth_http.WithCORS(auth_http.RequireAuth(pool, nft_http.CollectHandler(pool))))
-	http.HandleFunc("/nft/sell", auth_http.WithCORS(auth_http.RequireAuth(pool, nft_http.SellHandler(pool))))
-	http.HandleFunc("/nft/list", auth_http.WithCORS(auth_http.RequireAuth(pool, nft_http.ListHandler(pool))))
-	http.HandleFunc("/nft/unlist", auth_http.WithCORS(auth_http.RequireAuth(pool, nft_http.UnlistHandler(pool))))
-	http.HandleFunc("/nft/buy", auth_http.WithCORS(auth_http.RequireAuth(pool, nft_http.BuyHandler(pool))))
-	http.HandleFunc("/nft/game/buy", auth_http.WithCORS(auth_http.RequireAuth(pool, nft_http.GameBuyHandler(pool))))
-	http.HandleFunc("/nft/packs/buy", auth_http.WithCORS(auth_http.RequireAuth(pool, nft_http.PackBuyHandler(pool))))
+	http.HandleFunc("/nft/collect", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, nft_http.CollectHandler(pool)))))
+	http.HandleFunc("/nft/sell", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, nft_http.SellHandler(pool)))))
+	http.HandleFunc("/nft/list", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, nft_http.ListHandler(pool)))))
+	http.HandleFunc("/nft/unlist", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, nft_http.UnlistHandler(pool)))))
+	http.HandleFunc("/nft/buy", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, nft_http.BuyHandler(pool)))))
+	http.HandleFunc("/nft/game/buy", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, nft_http.GameBuyHandler(pool)))))
+	http.HandleFunc("/nft/packs/buy", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, nft_http.PackBuyHandler(pool)))))
 	http.HandleFunc("/nft/upgrade", auth_http.WithCORS(auth_http.RequireAuth(pool, nft_http.UpgradeOptionsHandler(pool))))
-	http.HandleFunc("/nft/upgrade/run", auth_http.WithCORS(auth_http.RequireAuth(pool, nft_http.UpgradeHandler(pool))))
-	http.HandleFunc("/nft/merge/run", auth_http.WithCORS(auth_http.RequireAuth(pool, nft_http.MergeHandler(pool))))
+	http.HandleFunc("/nft/upgrade/run", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, nft_http.UpgradeHandler(pool)))))
+	http.HandleFunc("/nft/merge/run", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, nft_http.MergeHandler(pool)))))
 	http.HandleFunc("/flip/state", auth_http.WithCORS(auth_http.RequireAuth(pool, flip_http.StateHandler(pool))))
 	http.HandleFunc("/flip/bet", auth_http.WithCORS(auth_http.RequireAuth(pool, flip_http.BetHandler(pool))))
 	http.HandleFunc("/ticket/state", auth_http.WithCORS(auth_http.RequireAuth(pool, ticket_http.StateHandler(pool))))
