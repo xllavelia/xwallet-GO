@@ -69,10 +69,27 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	return err
 }
 
-// LinkAndVerify binds the Telegram account to the player and issues xID.
+const (
+	verifyMethodOIDC   = "telegram_oidc"
+	verifyMethodWebApp = "telegram_webapp"
+)
+
+// LinkAndVerify binds the Telegram account to the player and issues xID after
+// Telegram Login via OpenID Connect.
+func LinkAndVerify(ctx context.Context, pool *pgxpool.Pool, playerID string, user OIDCUser) error {
+	return linkAndVerify(ctx, pool, playerID, user, verifyMethodOIDC)
+}
+
+// LinkAndVerifyWebApp does the same as LinkAndVerify for a Mini App launch whose
+// initData was validated with the bot token.
+func LinkAndVerifyWebApp(ctx context.Context, pool *pgxpool.Pool, playerID string, user OIDCUser) error {
+	return linkAndVerify(ctx, pool, playerID, user, verifyMethodWebApp)
+}
+
+// linkAndVerify binds the Telegram account to the player and issues xID.
 // The binding is strictly one-to-one: one Telegram ID can verify only one
 // Xavero account, and one Xavero account can be linked to only one Telegram ID.
-func LinkAndVerify(ctx context.Context, pool *pgxpool.Pool, playerID string, user OIDCUser) error {
+func linkAndVerify(ctx context.Context, pool *pgxpool.Pool, playerID string, user OIDCUser, method string) error {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -130,9 +147,9 @@ func LinkAndVerify(ctx context.Context, pool *pgxpool.Pool, playerID string, use
 		UPDATE users
 		SET xid_verified = TRUE,
 		    xid_verified_at = NOW(),
-		    xid_verify_method = 'telegram_oidc'
+		    xid_verify_method = $2
 		WHERE player_id = $1
-	`, playerID); err != nil {
+	`, playerID, method); err != nil {
 		return err
 	}
 

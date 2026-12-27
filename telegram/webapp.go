@@ -1,0 +1,103 @@
+package telegram
+
+import (
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"xwallet-server/auth_http"
+)
+
+// webAppInitDataMaxAge limits how old a Mini App launch may be before its
+// initData stops being accepted. Reopening the Mini App from the bot refreshes it.
+const webAppInitDataMaxAge = 24 * time.Hour
+
+// webAppUserFromInitData verifies Telegram.WebApp.initData with the bot token
+// and converts the signed Telegram user into the profile used for linking.
+func webAppUserFromInitData(raw, botToken string, maxAge time.Duration) (OIDCUser, error) {
+	data, err := ValidateInitData(raw, botToken, maxAge)
+	if err != nil {
+		return OIDCUser{}, err
+	}
+	u := data.User
+	return OIDCUser{
+		TelegramID: u.ID,
+		Username:   strings.TrimSpace(u.Username),
+		FirstName:  strings.TrimSpace(u.FirstName),
+		LastName:   strings.TrimSpace(u.LastName),
+	}, nil
+}
+
+// WebAppVerifyHandler verifies xID for users who opened the app as a Telegram
+// Mini App. OIDC cannot complete inside Telegram's own WebView (Telegram cannot
+// open itself to confirm the login), so the Mini App uses the initData that
+// Telegram signs with the bot token. The one-Telegram-ID-to-one-account rule is
+// enforced by the same LinkAndVerifyWebApp transaction as the OIDC callback.
+func WebAppVerifyHandler(pool *pgxpool.Pool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", http.MethodPost)
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+			return
+		}
+		authUser, ok := auth_http.UserFromContext(r)
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+			return
+		}
+		botToken := strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN"))
+		if botToken == "" {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Telegram bot is not configured on the server yet"})
+			return
+		}
+
+		var body struct {
+			InitData string `json:"initData"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+			return
+		}
+		if strings.TrimSpace(body.InitData) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Open Xavero from the Telegram bot and try again"})
+			return
+		}
+
+		user, err := webAppUserFromInitData(body.InitData, botToken, webAppInitDataMaxAge)
+		if errors.Is(err, ErrInitDataExpired) {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Telegram session expired. Close and reopen Xavero from the bot, then try again."})
+			return
+		}
+		if err != nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Telegram login could not be verified. Close and reopen Xavero from the bot."})
+			return
+		}
+
+		err = LinkAndVerifyWebApp(r.Context(), pool, authUser.PlayerID, user)
+		if errors.Is(err, ErrTelegramLinkedToAnother) {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "This Telegram account is already linked to another Xavero account"})
+			return
+		}
+		if errors.Is(err, ErrPlayerLinkedToAnother) {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "This Xavero account is already linked to another Telegram account"})
+			return
+		}
+		if err != nil {
+			log.Printf("telegram webapp verify failed for player %s: %v", authUser.PlayerID, err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Could not verify Telegram login"})
+			return
+		}
+
+		writeJSON(w, http.StatusOK, map[string]any{
+			"verified":   true,
+			"telegramId": user.TelegramID,
+			"username":   user.Username,
+		})
+	}
+}

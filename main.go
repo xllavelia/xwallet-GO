@@ -307,6 +307,7 @@ func main() {
 	http.HandleFunc("/auth/generate-id", auth_http.WithCORS(auth_http.GenerateIDHandler(pool)))
 	http.HandleFunc("/auth/me", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.MeHandler(pool))))
 	http.HandleFunc("/xid/status", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.XIdStatusHandler(pool))))
+	http.HandleFunc("/telegram/webapp/verify", auth_http.WithCORS(auth_http.RequireAuth(pool, telegram.WebAppVerifyHandler(pool))))
 	http.HandleFunc("/telegram/oidc/config", auth_http.WithCORS(telegram.OIDCConfigHandler()))
 	http.HandleFunc("/telegram/oidc/start", auth_http.WithCORS(auth_http.RequireAuth(pool, telegram.OIDCStartHandler(pool))))
 	http.HandleFunc("/telegram/oidc/callback", auth_http.WithCORS(auth_http.RequireAuth(pool, telegram.OIDCCallbackHandler(pool))))
