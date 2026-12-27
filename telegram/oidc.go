@@ -75,10 +75,7 @@ func oidcConfigFromEnv() (OIDCConfig, error) {
 		}
 	}
 	secret := strings.TrimSpace(os.Getenv("TELEGRAM_OIDC_CLIENT_SECRET"))
-	redirectURI := strings.TrimSpace(os.Getenv("TELEGRAM_OIDC_REDIRECT_URI"))
-	if redirectURI == "" {
-		redirectURI = defaultOIDCRedirectURI
-	}
+	redirectURI := oidcRedirectURIFromEnv()
 	if clientID == "" || secret == "" {
 		return OIDCConfig{}, errors.New("telegram login is not configured")
 	}
@@ -88,6 +85,38 @@ func oidcConfigFromEnv() (OIDCConfig, error) {
 		ClientSecret: secret,
 		RedirectURI:  redirectURI,
 	}, nil
+}
+
+// oidcRedirectURIFromEnv returns the callback URL registered in BotFather.
+//
+// Telegram answers "redirect_uri required" for any redirect_uri whose host is
+// not in the bot's Allowed URLs, so an optional TELEGRAM_OIDC_REDIRECT_URI
+// override must never be able to break the production flow. The canonical
+// production callback is always used for xwallet-v.vercel.app. Localhost
+// overrides are honoured only outside Render (for local development).
+func oidcRedirectURIFromEnv() string {
+	raw := strings.Trim(strings.TrimSpace(os.Getenv("TELEGRAM_OIDC_REDIRECT_URI")), `"'`)
+	if raw == "" {
+		return defaultOIDCRedirectURI
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		log.Printf("telegram oidc: ignoring invalid TELEGRAM_OIDC_REDIRECT_URI; using %s", defaultOIDCRedirectURI)
+		return defaultOIDCRedirectURI
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "xwallet-v.vercel.app" {
+		if strings.TrimRight(u.Path, "/") == "/telegram/callback" {
+			return defaultOIDCRedirectURI
+		}
+		log.Printf("telegram oidc: TELEGRAM_OIDC_REDIRECT_URI path must be /telegram/callback; using %s", defaultOIDCRedirectURI)
+		return defaultOIDCRedirectURI
+	}
+	if (host == "localhost" || host == "127.0.0.1") && os.Getenv("RENDER") == "" {
+		return raw
+	}
+	log.Printf("telegram oidc: ignoring TELEGRAM_OIDC_REDIRECT_URI %q: host is not registered in BotFather; using %s", raw, defaultOIDCRedirectURI)
+	return defaultOIDCRedirectURI
 }
 
 // flexInt64 accepts both JSON numbers and numeric strings.

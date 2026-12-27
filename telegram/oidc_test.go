@@ -9,6 +9,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
@@ -20,6 +21,73 @@ const (
 	testOIDCClientSecret = "oidc-secret"
 	testOIDCRedirectURI  = "https://xwallet-v.vercel.app/telegram/callback"
 )
+
+func TestOIDCRedirectURIFromEnv(t *testing.T) {
+	cases := []struct {
+		name   string
+		env    string
+		render bool
+		want   string
+	}{
+		{"empty", "", false, defaultOIDCRedirectURI},
+		{"canonical", "https://xwallet-v.vercel.app/telegram/callback", false, defaultOIDCRedirectURI},
+		{"canonical quoted", `"https://xwallet-v.vercel.app/telegram/callback"`, false, defaultOIDCRedirectURI},
+		{"canonical trailing slash", "https://xwallet-v.vercel.app/telegram/callback/", false, defaultOIDCRedirectURI},
+		{"origin only", "https://xwallet-v.vercel.app", false, defaultOIDCRedirectURI},
+		{"other path", "https://xwallet-v.vercel.app/other", false, defaultOIDCRedirectURI},
+		{"query", "https://xwallet-v.vercel.app/telegram/callback?x=1", false, defaultOIDCRedirectURI},
+		{"no scheme", "xwallet-v.vercel.app/telegram/callback", false, defaultOIDCRedirectURI},
+		{"spaces", "   ", false, defaultOIDCRedirectURI},
+		{"backend host", "https://xwallet-go-cd6c.onrender.com/telegram/callback", false, defaultOIDCRedirectURI},
+		{"unregistered host", "https://example.com/telegram/callback", false, defaultOIDCRedirectURI},
+		{"http production", "http://xwallet-v.vercel.app/telegram/callback", false, defaultOIDCRedirectURI},
+		{"localhost local dev", "http://localhost:5173/telegram/callback", false, "http://localhost:5173/telegram/callback"},
+		{"127 local dev", "http://127.0.0.1:5173/telegram/callback", false, "http://127.0.0.1:5173/telegram/callback"},
+		{"localhost on render", "http://localhost:5173/telegram/callback", true, defaultOIDCRedirectURI},
+		{"canonical on render", "https://xwallet-v.vercel.app/telegram/callback", true, defaultOIDCRedirectURI},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("TELEGRAM_OIDC_REDIRECT_URI", tc.env)
+			if tc.render {
+				t.Setenv("RENDER", "true")
+			} else {
+				t.Setenv("RENDER", "")
+			}
+			if got := oidcRedirectURIFromEnv(); got != tc.want {
+				t.Fatalf("oidcRedirectURIFromEnv() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestOIDCStartURLContainsRegisteredRedirect(t *testing.T) {
+	t.Setenv("TELEGRAM_OIDC_CLIENT_ID", testOIDCClientID)
+	t.Setenv("TELEGRAM_OIDC_CLIENT_SECRET", testOIDCClientSecret)
+	t.Setenv("TELEGRAM_OIDC_REDIRECT_URI", "https://wrong.example/callback")
+	t.Setenv("TELEGRAM_OIDC_ISSUER", "")
+	t.Setenv("RENDER", "true")
+
+	cfg, err := oidcConfigFromEnv()
+	if err != nil {
+		t.Fatalf("oidcConfigFromEnv error: %v", err)
+	}
+	q := url.Values{}
+	q.Set("client_id", cfg.ClientID)
+	q.Set("redirect_uri", cfg.RedirectURI)
+	q.Set("response_type", "code")
+	q.Set("scope", oidcScopes)
+	q.Set("state", "state")
+	q.Set("code_challenge", pkceChallenge("verifier"))
+	q.Set("code_challenge_method", "S256")
+	authURL, err := url.Parse(cfg.Issuer + "/auth?" + q.Encode())
+	if err != nil {
+		t.Fatalf("parse auth url: %v", err)
+	}
+	if got := authURL.Query().Get("redirect_uri"); got != defaultOIDCRedirectURI {
+		t.Fatalf("redirect_uri = %q, want %q", got, defaultOIDCRedirectURI)
+	}
+}
 
 func TestPKCEChallengeRFCVector(t *testing.T) {
 	// RFC 7636, Appendix B.
