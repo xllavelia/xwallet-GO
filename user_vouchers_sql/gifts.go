@@ -81,6 +81,28 @@ func GrantGift(ctx context.Context, pool *pgxpool.Pool, userID int, tier, source
 	return g, err
 }
 
+func GrantGiftTx(ctx context.Context, tx pgx.Tx, userID int, tier, source, title string) (VoucherGift, error) {
+	if tier != TierMedium && tier != TierHeavy {
+		tier = TierLight
+	}
+	if source == "" {
+		source = "promo"
+	}
+	if title == "" {
+		title = DefaultGiftTitle(tier)
+	}
+	exp := time.Now().UTC().Add(DefaultTierExpiry(tier))
+	var g VoucherGift
+	err := tx.QueryRow(ctx, `
+		INSERT INTO voucher_gifts (user_id, tier, source, title, status, expires_at)
+		VALUES ($1, $2, $3, $4, 'sealed', $5)
+		RETURNING id, user_id, tier, source, title, status, result_voucher_id, created_at, opened_at, expires_at;
+	`, userID, tier, source, title, exp).Scan(
+		&g.ID, &g.UserID, &g.Tier, &g.Source, &g.Title, &g.Status, &g.ResultVoucherID, &g.CreatedAt, &g.OpenedAt, &g.ExpiresAt,
+	)
+	return g, err
+}
+
 func ClaimFreeLightGift(ctx context.Context, pool *pgxpool.Pool, userID int) (VoucherGift, error) {
 	tx, err := pool.Begin(ctx)
 	if err != nil {

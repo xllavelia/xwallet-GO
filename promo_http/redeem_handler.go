@@ -175,6 +175,27 @@ func handlePromoRedeem(w http.ResponseWriter, r *http.Request, pool *pgxpool.Poo
 
 	var message string
 	switch promo.RewardType {
+	case "voucher_gift_light", "voucher_gift_medium", "voucher_gift_heavy":
+		tier := user_vouchers_sql.TierLight
+		if promo.RewardType == "voucher_gift_medium" {
+			tier = user_vouchers_sql.TierMedium
+		} else if promo.RewardType == "voucher_gift_heavy" {
+			tier = user_vouchers_sql.TierHeavy
+		}
+		count := int(promo.RewardValue)
+		if count < 1 {
+			count = 1
+		}
+		for i := 0; i < count; i++ {
+			if _, err = user_vouchers_sql.GrantGiftTx(ctx, tx, userID, tier, "promo", ""); err != nil {
+				break
+			}
+		}
+		if count == 1 {
+			message = fmt.Sprintf("1 random %s voucher granted - open it in Vouchers", tier)
+		} else {
+			message = fmt.Sprintf("%d random %s vouchers granted - open them in Vouchers", count, tier)
+		}
 	case "usdt_voucher":
 		err = user_vouchers_sql.GrantCreditVoucherTx(ctx, tx, userID, "usdt_credit", promo.RewardValue, "promo", maxSlots)
 		message = fmt.Sprintf("Voucher granted: $%.2f USDT credit - claim it in Vouchers", promo.RewardValue)

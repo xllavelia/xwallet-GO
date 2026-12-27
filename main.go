@@ -160,9 +160,6 @@ func main() {
 	if err := promo_sql.CreatePromoCodesTable(ctx, pool); err != nil {
 		log.Fatal("promo_codes table: ", err)
 	}
-	if err := promo_sql.SeedPromoCodes(ctx, pool); err != nil {
-		log.Fatal("seeding promo codes: ", err)
-	}
 	if err := user_vouchers_sql.CreateUserVouchersTable(ctx, pool); err != nil {
 		log.Fatal("user_vouchers table: ", err)
 	}
@@ -174,9 +171,6 @@ func main() {
 	}
 	if err := promo_sql.CreateRedemptionsTable(ctx, pool); err != nil {
 		log.Fatal("promo_code_redemptions table: ", err)
-	}
-	if err := promo_sql.RealignSeedRewards(ctx, pool); err != nil {
-		log.Fatal("promo rewards realignment: ", err)
 	}
 	if err := battlepass_sql.MigrateBattlepassSchema(ctx, pool); err != nil {
 		log.Fatal("battlepass schema migration: ", err)
@@ -355,6 +349,9 @@ func main() {
 	http.HandleFunc("/admin/users/revoke-status", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(admin_http.RevokeStatusHandler(pool)))))
 	http.HandleFunc("/admin/users/set-admin", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(admin_http.SetAdminHandler(pool)))))
 	http.HandleFunc("/admin/users/delete", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(admin_http.DeleteUserHandler(pool)))))
+	http.HandleFunc("/admin/promos", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(admin_http.ListPromosHandler(pool)))))
+	http.HandleFunc("/admin/promos/create", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(admin_http.CreatePromoHandler(pool)))))
+	http.HandleFunc("/admin/promos/delete", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(admin_http.DeletePromoHandler(pool)))))
 	http.HandleFunc("/savings", auth_http.WithCORS(auth_http.RequireAuth(pool, savings_http.GetSavingsHandler(pool))))
 	http.HandleFunc("/savings/deposit", auth_http.WithCORS(auth_http.RequireAuth(pool, savings_http.DepositHandler(pool))))
 	http.HandleFunc("/savings/withdraw", auth_http.WithCORS(auth_http.RequireAuth(pool, savings_http.WithdrawHandler(pool))))
