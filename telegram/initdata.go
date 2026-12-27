@@ -1,8 +1,10 @@
 package telegram
 
 import (
+	"crypto/ed25519"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -38,12 +40,37 @@ var (
 	ErrInitDataExpired = errors.New("telegram initData is expired")
 )
 
-// ValidateInitData checks the HMAC-SHA256 signature of Telegram.WebApp.initData
-// according to https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
-// and returns the signed user. maxAge <= 0 disables the freshness check.
+// telegramWebAppPublicKeyHex is Telegram's production Ed25519 public key used
+// to verify the "signature" field of Mini App initData without the bot token.
+// https://core.telegram.org/bots/webapps#validating-data-for-third-party-use
+const telegramWebAppPublicKeyHex = "e7bf03a2fa4602af4580703d88dda5bb59f32ed8b02a56c187fe7d34caed242d"
+
+var telegramWebAppPublicKey = func() ed25519.PublicKey {
+	key, _ := hex.DecodeString(telegramWebAppPublicKeyHex)
+	return ed25519.PublicKey(key)
+}()
+
+// ValidateInitData checks the integrity of Telegram.WebApp.initData and returns
+// the signed user. maxAge <= 0 disables the freshness check.
+//
+// Modern Telegram clients include a "signature" field signed by Telegram with
+// the bot ID. When the bot token is missing or stale, that signature is checked
+// instead (or as well) using Telegram's public key, so a rotated bot token on one
+// server does not break verification. The older hash-based check with the bot
+// token is kept for clients that do not send "signature" yet.
 func ValidateInitData(raw, botToken string, maxAge time.Duration) (*InitData, error) {
+	botID := ""
+	if token := strings.TrimSpace(botToken); token != "" {
+		if i := strings.IndexByte(token, ':'); i > 0 {
+			botID = token[:i]
+		}
+	}
+	return validateInitData(raw, botToken, botID, maxAge)
+}
+
+func validateInitData(raw, botToken, botID string, maxAge time.Duration) (*InitData, error) {
 	raw = strings.TrimSpace(raw)
-	if raw == "" || strings.TrimSpace(botToken) == "" {
+	if raw == "" {
 		return nil, ErrInitDataInvalid
 	}
 
@@ -53,9 +80,7 @@ func ValidateInitData(raw, botToken string, maxAge time.Duration) (*InitData, er
 	}
 
 	receivedHash := strings.ToLower(strings.TrimSpace(values.Get("hash")))
-	if receivedHash == "" {
-		return nil, ErrInitDataInvalid
-	}
+	receivedSignature := strings.TrimSpace(values.Get("signature"))
 
 	fields := make(map[string]string, len(values))
 	keys := make([]string, 0, len(values))
@@ -80,18 +105,38 @@ func ValidateInitData(raw, botToken string, maxAge time.Duration) (*InitData, er
 		check.WriteByte('=')
 		check.WriteString(fields[key])
 	}
+	checkString := check.String()
 
-	// secret_key = HMAC_SHA256(key: "WebAppData", data: bot_token)
-	secretMAC := hmac.New(sha256.New, []byte("WebAppData"))
-	secretMAC.Write([]byte(botToken))
-	secret := secretMAC.Sum(nil)
+	verified := false
 
-	// hash = hex(HMAC_SHA256(key: secret_key, data: data_check_string))
-	dataMAC := hmac.New(sha256.New, secret)
-	dataMAC.Write([]byte(check.String()))
-	expected := hex.EncodeToString(dataMAC.Sum(nil))
+	// 1) Legacy check: hash = HMAC_SHA256(data_check_string, secret_key),
+	// where secret_key = HMAC_SHA256(bot_token, "WebAppData").
+	if strings.TrimSpace(botToken) != "" && receivedHash != "" {
+		secretMAC := hmac.New(sha256.New, []byte("WebAppData"))
+		secretMAC.Write([]byte(botToken))
+		secret := secretMAC.Sum(nil)
 
-	if !hmac.Equal([]byte(expected), []byte(receivedHash)) {
+		dataMAC := hmac.New(sha256.New, secret)
+		dataMAC.Write([]byte(checkString))
+		expected := hex.EncodeToString(dataMAC.Sum(nil))
+		if hmac.Equal([]byte(expected), []byte(receivedHash)) {
+			verified = true
+		}
+	}
+
+	// 2) Third-party check: Ed25519 signature over
+	// "<bot_id>:WebAppData\n<data_check_string>".
+	if !verified && botID != "" && receivedSignature != "" {
+		sig, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(receivedSignature, "="))
+		if err == nil && len(sig) == ed25519.SignatureSize {
+			message := botID + ":WebAppData\n" + checkString
+			if ed25519.Verify(telegramWebAppPublicKey, []byte(message), sig) {
+				verified = true
+			}
+		}
+	}
+
+	if !verified {
 		return nil, ErrInitDataInvalid
 	}
 

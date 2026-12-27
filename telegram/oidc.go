@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -136,6 +137,18 @@ func isLocalRequestHost(hostport string) bool {
 	return host == "localhost" || host == "127.0.0.1" || host == "::1"
 }
 
+// botTokenFingerprint returns a short non-reversible identifier of the bot
+// token configured on this server. It lets deployment diagnostics check
+// whether the server uses the same bot token as BotFather without exposing it.
+func botTokenFingerprint(token string) string {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte("xavero-bot-token-fingerprint:" + token))
+	return hex.EncodeToString(sum[:6])
+}
+
 // OIDCConfigHandler exposes the non-secret OIDC client settings so deployment
 // and BotFather configuration can be checked without signing in.
 func OIDCConfigHandler() http.HandlerFunc {
@@ -145,22 +158,25 @@ func OIDCConfigHandler() http.HandlerFunc {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 			return
 		}
+		fingerprint := botTokenFingerprint(os.Getenv("TELEGRAM_BOT_TOKEN"))
 		cfg, err := oidcConfigFromEnv(r.Host)
 		if err != nil {
 			writeJSON(w, http.StatusOK, map[string]any{
-				"configured":  false,
-				"redirectUri": defaultOIDCRedirectURI,
+				"configured":          false,
+				"redirectUri":         defaultOIDCRedirectURI,
+				"botTokenFingerprint": fingerprint,
 			})
 			return
 		}
 		envRedirect := strings.Trim(strings.TrimSpace(os.Getenv("TELEGRAM_OIDC_REDIRECT_URI")), `"'`)
 		writeJSON(w, http.StatusOK, map[string]any{
-			"configured":     true,
-			"issuer":         cfg.Issuer,
-			"clientId":       cfg.ClientID,
-			"redirectUri":    cfg.RedirectURI,
-			"envRedirectUri": envRedirect,
-			"localRequest":   isLocalRequestHost(r.Host),
+			"configured":          true,
+			"issuer":              cfg.Issuer,
+			"clientId":            cfg.ClientID,
+			"redirectUri":         cfg.RedirectURI,
+			"envRedirectUri":      envRedirect,
+			"localRequest":        isLocalRequestHost(r.Host),
+			"botTokenFingerprint": fingerprint,
 		})
 	}
 }

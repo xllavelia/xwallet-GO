@@ -18,10 +18,22 @@ import (
 // initData stops being accepted. Reopening the Mini App from the bot refreshes it.
 const webAppInitDataMaxAge = 24 * time.Hour
 
-// webAppUserFromInitData verifies Telegram.WebApp.initData with the bot token
-// and converts the signed Telegram user into the profile used for linking.
+// webAppBotID returns the numeric bot ID used to bind the Ed25519 signature of
+// Mini App initData. It comes from TELEGRAM_BOT_TOKEN, with
+// TELEGRAM_OIDC_CLIENT_ID as a fallback when the token is absent.
+func webAppBotID(botToken string) string {
+	if token := strings.TrimSpace(botToken); token != "" {
+		if i := strings.IndexByte(token, ':'); i > 0 {
+			return token[:i]
+		}
+	}
+	return strings.TrimSpace(os.Getenv("TELEGRAM_OIDC_CLIENT_ID"))
+}
+
+// webAppUserFromInitData verifies Telegram.WebApp.initData and converts the
+// signed Telegram user into the profile used for linking.
 func webAppUserFromInitData(raw, botToken string, maxAge time.Duration) (OIDCUser, error) {
-	data, err := ValidateInitData(raw, botToken, maxAge)
+	data, err := validateInitData(raw, botToken, webAppBotID(botToken), maxAge)
 	if err != nil {
 		return OIDCUser{}, err
 	}
@@ -52,7 +64,7 @@ func WebAppVerifyHandler(pool *pgxpool.Pool) http.HandlerFunc {
 			return
 		}
 		botToken := strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN"))
-		if botToken == "" {
+		if botToken == "" && webAppBotID(botToken) == "" {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Telegram bot is not configured on the server yet"})
 			return
 		}
@@ -71,11 +83,13 @@ func WebAppVerifyHandler(pool *pgxpool.Pool) http.HandlerFunc {
 
 		user, err := webAppUserFromInitData(body.InitData, botToken, webAppInitDataMaxAge)
 		if errors.Is(err, ErrInitDataExpired) {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Telegram session expired. Close and reopen Xavero from the bot, then try again."})
+			log.Printf("telegram webapp verify: expired initData for player %s", authUser.PlayerID)
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Telegram session expired. Close and reopen Xavero from the bot, then try again.", "reason": "initdata_expired"})
 			return
 		}
 		if err != nil {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Telegram login could not be verified. Close and reopen Xavero from the bot."})
+			log.Printf("telegram webapp verify: initData rejected for player %s: %v", authUser.PlayerID, err)
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Telegram login could not be verified. Close and reopen Xavero from the bot.", "reason": "initdata_invalid"})
 			return
 		}
 
