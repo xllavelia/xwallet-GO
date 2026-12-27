@@ -157,6 +157,9 @@ func main() {
 	if err := battlepass_sql.CreateBattlepassProgressTable(ctx, pool); err != nil {
 		log.Fatal("battlepass_progress table: ", err)
 	}
+	if err := users_sql.MigrateXIdColumn(ctx, pool); err != nil {
+		log.Fatal("users xid_verified migration: ", err)
+	}
 	if err := promo_sql.CreatePromoCodesTable(ctx, pool); err != nil {
 		log.Fatal("promo_codes table: ", err)
 	}
@@ -311,7 +314,7 @@ func main() {
 	http.HandleFunc("/bankcards/search", auth_http.WithCORS(auth_http.RequireAuth(pool, bankcards_http.SearchHandler(pool))))
 	http.HandleFunc("/contacts/add", auth_http.WithCORS(auth_http.RequireAuth(pool, contacts_http.AddContactHandler(pool))))
 	http.HandleFunc("/contacts/list", auth_http.WithCORS(auth_http.RequireAuth(pool, contacts_http.ListContactsHandler(pool))))
-	http.HandleFunc("/transfers/send", auth_http.WithCORS(auth_http.RequireAuth(pool, transfer_http.SendTransferHandler(pool))))
+	http.HandleFunc("/transfers/send", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, transfer_http.SendTransferHandler(pool)))))
 	http.HandleFunc("/transfers/detail", auth_http.WithCORS(auth_http.RequireAuth(pool, transfer_http.GetTransferDetailHandler(pool))))
 	http.HandleFunc("/contacts/remove", auth_http.WithCORS(auth_http.RequireAuth(pool, contacts_http.RemoveContactHandler(pool))))
 	http.HandleFunc("/card", auth_http.WithCORS(auth_http.RequireAuth(pool, card_http.GetCardHandler(pool))))
@@ -328,15 +331,15 @@ func main() {
 	http.HandleFunc("/vouchers/dev-reset", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(user_vouchers_http.DevResetHandler(pool)))))
 	http.HandleFunc("/referral", auth_http.WithCORS(auth_http.RequireAuth(pool, referral_http.GetReferralHandler(pool))))
 	http.HandleFunc("/referral/dev-add-xp", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(referral_http.DevAddXPHandler(pool)))))
-	http.HandleFunc("/promo/redeem", auth_http.WithCORS(auth_http.RequireAuth(pool, promo_http.RedeemHandler(pool))))
+	http.HandleFunc("/promo/redeem", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, promo_http.RedeemHandler(pool)))))
 	http.HandleFunc("/prime", auth_http.WithCORS(auth_http.RequireAuth(pool, prime_http.GetPrimeStatusHandler(pool))))
 	http.HandleFunc("/prime/purchase", auth_http.WithCORS(auth_http.RequireAuth(pool, prime_http.PurchaseHandler(pool))))
 	http.HandleFunc("/battlepass", auth_http.WithCORS(auth_http.RequireAuth(pool, battlepass_http.BPStateHandler(pool))))
 	http.HandleFunc("/battlepass/pass", auth_http.WithCORS(auth_http.RequireAuth(pool, battlepass_http.BPPurchaseHandler(pool))))
-	http.HandleFunc("/battlepass/claim", auth_http.WithCORS(auth_http.RequireAuth(pool, battlepass_http.BPClaimHandler(pool))))
+	http.HandleFunc("/battlepass/claim", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, battlepass_http.BPClaimHandler(pool)))))
 	http.HandleFunc("/battlepass/quests", auth_http.WithCORS(auth_http.RequireAuth(pool, battlepass_http.BPQuestsHandler(pool))))
-	http.HandleFunc("/battlepass/quests/claim", auth_http.WithCORS(auth_http.RequireAuth(pool, battlepass_http.BPQuestClaimHandler(pool))))
-	http.HandleFunc("/battlepass/case/open", auth_http.WithCORS(auth_http.RequireAuth(pool, battlepass_http.BPCaseOpenHandler(pool))))
+	http.HandleFunc("/battlepass/quests/claim", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, battlepass_http.BPQuestClaimHandler(pool)))))
+	http.HandleFunc("/battlepass/case/open", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, battlepass_http.BPCaseOpenHandler(pool)))))
 	http.HandleFunc("/auth/change-password", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.ChangePasswordHandler(pool))))
 	http.HandleFunc("/auth/update-username", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.UpdateUsernameHandler(pool))))
 	http.HandleFunc("/admin/stats", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(admin_http.GetStatsHandler(pool)))))
@@ -348,6 +351,8 @@ func main() {
 	http.HandleFunc("/admin/users/grant-voucher", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(admin_http.GrantVoucherGiftHandler(pool)))))
 	http.HandleFunc("/admin/users/revoke-status", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(admin_http.RevokeStatusHandler(pool)))))
 	http.HandleFunc("/admin/users/set-admin", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(admin_http.SetAdminHandler(pool)))))
+	http.HandleFunc("/admin/users/set-verified", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(admin_http.SetVerifiedHandler(pool)))))
+	http.HandleFunc("/admin/economy", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(admin_http.GetEconomyHandler(pool)))))
 	http.HandleFunc("/admin/users/delete", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(admin_http.DeleteUserHandler(pool)))))
 	http.HandleFunc("/admin/promos", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(admin_http.ListPromosHandler(pool)))))
 	http.HandleFunc("/admin/promos/create", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(admin_http.CreatePromoHandler(pool)))))

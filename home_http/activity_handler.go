@@ -124,7 +124,7 @@ func loadActivity(ctx context.Context, tx pgx.Tx, userID int) (activityResponse,
 	for _, load := range []func(context.Context, pgx.Tx, int, *activityResponse) error{
 		loadDailyActivity, loadBattlepassActivity, loadCaseActivity, loadQuestActivity,
 		loadTicketActivity, loadBetActivity, loadSlotsActivity, loadBlackjackActivity, loadPokerActivity, loadMarketActivity, loadVoucherActivity,
-		loadSyncActivity, loadNftActivity,
+		loadPromoActivity, loadSyncActivity, loadNftActivity,
 	} {
 		if err := load(ctx, tx, userID, &response); err != nil {
 			return activityResponse{}, err
@@ -627,6 +627,37 @@ func loadVoucherActivity(ctx context.Context, tx pgx.Tx, userID int, response *a
 		response.Events = append(response.Events, makeActivityEvent(fmt.Sprintf("voucher:claim:%d", id), voucherActivitySource(source),
 			"voucher_claim", "Voucher claimed · "+asset, asset, math.Abs(amount), at,
 			activityFactFor("Origin", source), activityFactFor("Voucher", voucherType)))
+		return nil
+	})
+}
+
+func loadPromoActivity(ctx context.Context, tx pgx.Tx, userID int, response *activityResponse) error {
+	return activityRows(ctx, tx, userID, `
+		SELECT r.id, p.code, p.reward_type, p.reward_value::float8, r.created_at
+		FROM promo_code_redemptions r
+		JOIN promo_codes p ON p.id = r.promo_code_id
+		WHERE r.user_id = $1
+		ORDER BY r.created_at DESC;
+	`, func(rows pgx.Rows) error {
+		var id int64
+		var code, rewardType string
+		var rewardValue float64
+		var at time.Time
+		if err := rows.Scan(&id, &code, &rewardType, &rewardValue, &at); err != nil {
+			return err
+		}
+		asset := "voucher"
+		amount := rewardValue
+		title := "Promo redeemed · " + code
+		if rewardType == "usdt" {
+			asset = "USD"
+		} else if strings.HasPrefix(rewardType, "voucher_gift_") {
+			tier := strings.TrimPrefix(rewardType, "voucher_gift_")
+			title = fmt.Sprintf("Promo · %s (%d %s voucher)", code, int(rewardValue), tier)
+		}
+		response.Events = append(response.Events, makeActivityEvent(
+			fmt.Sprintf("promo:redeem:%d", id), "promocode", "promo_redeem", title, asset, amount, at,
+			activityFactFor("Code", code), activityFactFor("Reward", rewardType)))
 		return nil
 	})
 }

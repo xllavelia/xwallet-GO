@@ -156,6 +156,31 @@ func SetAdminHandler(pool *pgxpool.Pool) http.HandlerFunc {
 	}
 }
 
+type setVerifiedRequest struct {
+	PlayerID string `json:"playerId"`
+	Verified bool   `json:"verified"`
+}
+
+func SetVerifiedHandler(pool *pgxpool.Pool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var req setVerifiedRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.PlayerID == "" {
+			http.Error(w, "invalid request", http.StatusBadRequest)
+			return
+		}
+		if err := users_sql.SetXIdVerified(r.Context(), pool, req.PlayerID, req.Verified); err != nil {
+			http.Error(w, "could not update xID verification", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"playerId": req.PlayerID, "xidVerified": req.Verified})
+	}
+}
+
 func DeleteUserHandler(pool *pgxpool.Pool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		authUser, ok := auth_http.UserFromContext(r)

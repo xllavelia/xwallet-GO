@@ -23,12 +23,14 @@ func MeHandler(pool *pgxpool.Pool) http.HandlerFunc {
 			return
 		}
 
+		verified, _ := users_sql.IsXIdVerifiedByPlayerID(r.Context(), pool, user.PlayerID)
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]interface{}{
-			"playerId":  user.PlayerID,
-			"username":  user.Username,
-			"isAdmin":   user.IsAdmin,
-			"createdAt": user.CreatedAt.Format("2006-01-02T15:04:05Z"),
+			"playerId":    user.PlayerID,
+			"username":    user.Username,
+			"isAdmin":     user.IsAdmin,
+			"xidVerified": verified,
+			"createdAt":   user.CreatedAt.Format("2006-01-02T15:04:05Z"),
 		})
 	}
 }

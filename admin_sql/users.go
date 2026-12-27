@@ -14,6 +14,7 @@ type UserRow struct {
 	PlayerID    string
 	Username    string
 	IsAdmin     bool
+	XIdVerified bool
 	CreatedAt   time.Time
 	Balance     float64
 	LavxBalance float64
@@ -22,7 +23,7 @@ type UserRow struct {
 
 func ListUsers(ctx context.Context, pool *pgxpool.Pool, search string, limit int, offset int) ([]UserRow, error) {
 	sqlQuery := `
-	SELECT u.player_id, u.username, u.is_admin, u.created_at,
+	SELECT u.player_id, u.username, u.is_admin, COALESCE(u.xid_verified, false), u.created_at,
 	       COALESCE(w.balance,0), COALESCE(w.lavx_balance,0), ps.tier
 	FROM users u
 	LEFT JOIN wallets w ON w.user_id = u.id
@@ -40,7 +41,7 @@ func ListUsers(ctx context.Context, pool *pgxpool.Pool, search string, limit int
 	result := []UserRow{}
 	for rows.Next() {
 		var u UserRow
-		if err := rows.Scan(&u.PlayerID, &u.Username, &u.IsAdmin, &u.CreatedAt, &u.Balance, &u.LavxBalance, &u.PrimeTier); err != nil {
+		if err := rows.Scan(&u.PlayerID, &u.Username, &u.IsAdmin, &u.XIdVerified, &u.CreatedAt, &u.Balance, &u.LavxBalance, &u.PrimeTier); err != nil {
 			return nil, err
 		}
 		result = append(result, u)
@@ -53,6 +54,7 @@ type UserDetail struct {
 	PlayerID        string
 	Username        string
 	IsAdmin         bool
+	XIdVerified     bool
 	CreatedAt       time.Time
 	Balance         float64
 	LavxBalance     float64
@@ -73,10 +75,10 @@ type UserDetail struct {
 func GetUserDetail(ctx context.Context, pool *pgxpool.Pool, playerID string) (UserDetail, error) {
 	var d UserDetail
 	err := pool.QueryRow(ctx, `
-		SELECT u.id, u.player_id, u.username, u.is_admin, u.created_at, COALESCE(w.balance,0), COALESCE(w.lavx_balance,0)
+		SELECT u.id, u.player_id, u.username, u.is_admin, COALESCE(u.xid_verified, false), u.created_at, COALESCE(w.balance,0), COALESCE(w.lavx_balance,0)
 		FROM users u LEFT JOIN wallets w ON w.user_id = u.id
 		WHERE u.player_id = $1;
-	`, playerID).Scan(&d.InternalID, &d.PlayerID, &d.Username, &d.IsAdmin, &d.CreatedAt, &d.Balance, &d.LavxBalance)
+	`, playerID).Scan(&d.InternalID, &d.PlayerID, &d.Username, &d.IsAdmin, &d.XIdVerified, &d.CreatedAt, &d.Balance, &d.LavxBalance)
 	if err != nil {
 		return UserDetail{}, err
 	}

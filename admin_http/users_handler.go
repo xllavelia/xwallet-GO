@@ -14,6 +14,7 @@ type userRowResponse struct {
 	PlayerID    string  `json:"playerId"`
 	Username    string  `json:"username"`
 	IsAdmin     bool    `json:"isAdmin"`
+	XIdVerified bool    `json:"xidVerified"`
 	CreatedAt   string  `json:"createdAt"`
 	Balance     float64 `json:"balance"`
 	LavxBalance float64 `json:"lavxBalance"`
@@ -46,8 +47,9 @@ func ListUsersHandler(pool *pgxpool.Pool) http.HandlerFunc {
 			}
 			items = append(items, userRowResponse{
 				PlayerID: u.PlayerID, Username: u.Username, IsAdmin: u.IsAdmin,
-				CreatedAt: u.CreatedAt.Format("2006-01-02T15:04:05Z"),
-				Balance:   u.Balance, LavxBalance: u.LavxBalance, PrimeTier: tier,
+				XIdVerified: u.XIdVerified,
+				CreatedAt:   u.CreatedAt.Format("2006-01-02T15:04:05Z"),
+				Balance:     u.Balance, LavxBalance: u.LavxBalance, PrimeTier: tier,
 			})
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -59,6 +61,7 @@ type userDetailResponse struct {
 	PlayerID        string   `json:"playerId"`
 	Username        string   `json:"username"`
 	IsAdmin         bool     `json:"isAdmin"`
+	XIdVerified     bool     `json:"xidVerified"`
 	CreatedAt       string   `json:"createdAt"`
 	Balance         float64  `json:"balance"`
 	LavxBalance     float64  `json:"lavxBalance"`
@@ -97,7 +100,8 @@ func GetUserDetailHandler(pool *pgxpool.Pool) http.HandlerFunc {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(userDetailResponse{
 			PlayerID: d.PlayerID, Username: d.Username, IsAdmin: d.IsAdmin,
-			CreatedAt: d.CreatedAt.Format("2006-01-02T15:04:05Z"),
+			XIdVerified: d.XIdVerified,
+			CreatedAt:   d.CreatedAt.Format("2006-01-02T15:04:05Z"),
 			Balance:   d.Balance, LavxBalance: d.LavxBalance, PrimeTier: d.PrimeTier,
 			ReferralCode: d.ReferralCode, RefXp: d.RefXp,
 			BattlepassTrack: d.BattlepassTrack, BattlepassXp: d.BattlepassXp,
