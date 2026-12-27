@@ -6,11 +6,18 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// ErrNotLinked means the player has not opened the Mini App from the Telegram bot yet.
-var ErrNotLinked = errors.New("telegram account is not linked")
+var (
+	// ErrNotLinked means the player has no linked Telegram account.
+	ErrNotLinked = errors.New("telegram account is not linked")
+	// ErrTelegramLinkedToAnother means this Telegram account already verifies another Xavero account.
+	ErrTelegramLinkedToAnother = errors.New("telegram account is already linked to another xavero account")
+	// ErrPlayerLinkedToAnother means this Xavero account already has another Telegram account.
+	ErrPlayerLinkedToAnother = errors.New("xavero account is already linked to another telegram account")
+)
 
 // Link is a stored link between an xwallet player and their Telegram account.
 type Link struct {
@@ -19,11 +26,21 @@ type Link struct {
 	Username     string
 	FirstName    string
 	LastName     string
+	Phone        string
 	LanguageCode string
 	LinkedAt     time.Time
 }
 
-// Migrate creates the telegram_links table.
+// OIDCUser is the Telegram profile extracted from a verified id_token.
+type OIDCUser struct {
+	TelegramID int64
+	Username   string
+	FirstName  string
+	LastName   string
+	Phone      string
+}
+
+// Migrate creates the Telegram tables used by verification and the broadcaster.
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	_, err := pool.Exec(ctx, `
 		CREATE TABLE IF NOT EXISTS telegram_links (
@@ -32,72 +49,104 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 			username      TEXT NOT NULL DEFAULT '',
 			first_name    TEXT NOT NULL DEFAULT '',
 			last_name     TEXT NOT NULL DEFAULT '',
+			phone         TEXT NOT NULL DEFAULT '',
 			language_code TEXT NOT NULL DEFAULT '',
 			linked_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 			updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		);
+		ALTER TABLE telegram_links ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT '';
 		CREATE INDEX IF NOT EXISTS idx_telegram_links_linked_at ON telegram_links (linked_at);
-		CREATE TABLE IF NOT EXISTS telegram_verification_codes (
-			player_id   VARCHAR(6) PRIMARY KEY,
-			telegram_id BIGINT NOT NULL,
-			code_hash   TEXT NOT NULL,
-			expires_at  TIMESTAMPTZ NOT NULL,
-			attempts    INTEGER NOT NULL DEFAULT 0,
-			sent_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-			created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		CREATE TABLE IF NOT EXISTS telegram_oidc_states (
+			state         TEXT PRIMARY KEY,
+			player_id     VARCHAR(6) NOT NULL,
+			code_verifier TEXT NOT NULL,
+			redirect_uri  TEXT NOT NULL,
+			expires_at    TIMESTAMPTZ NOT NULL,
+			created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		);
+		CREATE INDEX IF NOT EXISTS idx_telegram_oidc_states_expires_at ON telegram_oidc_states (expires_at);
 	`)
 	return err
 }
 
-// LinkAccount stores (or refreshes) the link between playerID and the Telegram user.
-// One Telegram account can belong to only one player and vice versa.
-// It reports whether this Telegram account was linked to this player for the first time.
-func LinkAccount(ctx context.Context, pool *pgxpool.Pool, playerID string, user InitUser) (bool, error) {
+// LinkAndVerify binds the Telegram account to the player and issues xID.
+// The binding is strictly one-to-one: one Telegram ID can verify only one
+// Xavero account, and one Xavero account can be linked to only one Telegram ID.
+func LinkAndVerify(ctx context.Context, pool *pgxpool.Pool, playerID string, user OIDCUser) error {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
-		return false, err
+		return err
 	}
 	defer tx.Rollback(ctx)
 
-	var existed bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM telegram_links WHERE telegram_id = $1 AND player_id = $2)`, user.ID, playerID).Scan(&existed); err != nil {
-		return false, err
+	var existingPlayer string
+	err = tx.QueryRow(ctx, `SELECT player_id FROM telegram_links WHERE telegram_id = $1 FOR UPDATE`, user.TelegramID).Scan(&existingPlayer)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if existingPlayer != "" && existingPlayer != playerID {
+		return ErrTelegramLinkedToAnother
 	}
 
-	if _, err := tx.Exec(ctx, `DELETE FROM telegram_links WHERE player_id = $1 AND telegram_id <> $2`, playerID, user.ID); err != nil {
-		return false, err
+	var existingTelegram int64
+	err = tx.QueryRow(ctx, `SELECT telegram_id FROM telegram_links WHERE player_id = $1 FOR UPDATE`, playerID).Scan(&existingTelegram)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if existingTelegram != 0 && existingTelegram != user.TelegramID {
+		return ErrPlayerLinkedToAnother
 	}
 
-	_, err = tx.Exec(ctx, `
-		INSERT INTO telegram_links (telegram_id, player_id, username, first_name, last_name, language_code, linked_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW())
-		ON CONFLICT (telegram_id) DO UPDATE SET
-			player_id     = EXCLUDED.player_id,
-			username      = EXCLUDED.username,
-			first_name    = EXCLUDED.first_name,
-			last_name     = EXCLUDED.last_name,
-			language_code = EXCLUDED.language_code,
-			updated_at    = NOW()
-	`, user.ID, playerID, user.Username, user.FirstName, user.LastName, user.LanguageCode)
+	if existingPlayer == playerID {
+		// Re-verification with the same Telegram account: refresh the profile.
+		_, err = tx.Exec(ctx, `
+			UPDATE telegram_links
+			SET username = $2, first_name = $3, last_name = $4, phone = $5, updated_at = NOW()
+			WHERE telegram_id = $1
+		`, user.TelegramID, user.Username, user.FirstName, user.LastName, user.Phone)
+	} else {
+		// ON CONFLICT DO NOTHING keeps a concurrently created row of another player intact.
+		tag, execErr := tx.Exec(ctx, `
+			INSERT INTO telegram_links (telegram_id, player_id, username, first_name, last_name, phone, linked_at, updated_at)
+			VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW())
+			ON CONFLICT (telegram_id) DO NOTHING
+		`, user.TelegramID, playerID, user.Username, user.FirstName, user.LastName, user.Phone)
+		if execErr != nil {
+			err = execErr
+		} else if tag.RowsAffected() == 0 {
+			return ErrTelegramLinkedToAnother
+		}
+	}
 	if err != nil {
-		return false, err
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			// Unique violation on telegram_links.player_id.
+			return ErrPlayerLinkedToAnother
+		}
+		return err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return false, err
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE users
+		SET xid_verified = TRUE,
+		    xid_verified_at = NOW(),
+		    xid_verify_method = 'telegram_oidc'
+		WHERE player_id = $1
+	`, playerID); err != nil {
+		return err
 	}
-	return !existed, nil
+
+	return tx.Commit(ctx)
 }
 
 // GetLinkByPlayerID returns the Telegram account linked to the player.
-// It returns ErrNotLinked when the player has not linked Telegram yet.
 func GetLinkByPlayerID(ctx context.Context, pool *pgxpool.Pool, playerID string) (Link, error) {
 	var l Link
 	err := pool.QueryRow(ctx, `
-		SELECT telegram_id, player_id, username, first_name, last_name, language_code, linked_at
+		SELECT telegram_id, player_id, username, first_name, last_name, phone, language_code, linked_at
 		FROM telegram_links
 		WHERE player_id = $1
-	`, playerID).Scan(&l.TelegramID, &l.PlayerID, &l.Username, &l.FirstName, &l.LastName, &l.LanguageCode, &l.LinkedAt)
+	`, playerID).Scan(&l.TelegramID, &l.PlayerID, &l.Username, &l.FirstName, &l.LastName, &l.Phone, &l.LanguageCode, &l.LinkedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Link{}, ErrNotLinked
 	}
@@ -110,7 +159,7 @@ func GetLinkByPlayerID(ctx context.Context, pool *pgxpool.Pool, playerID string)
 // ListLinks returns every linked Telegram account, newest first.
 func ListLinks(ctx context.Context, pool *pgxpool.Pool) ([]Link, error) {
 	rows, err := pool.Query(ctx, `
-		SELECT telegram_id, player_id, username, first_name, last_name, language_code, linked_at
+		SELECT telegram_id, player_id, username, first_name, last_name, phone, language_code, linked_at
 		FROM telegram_links
 		ORDER BY linked_at DESC
 	`)
@@ -122,7 +171,7 @@ func ListLinks(ctx context.Context, pool *pgxpool.Pool) ([]Link, error) {
 	var links []Link
 	for rows.Next() {
 		var l Link
-		if err := rows.Scan(&l.TelegramID, &l.PlayerID, &l.Username, &l.FirstName, &l.LastName, &l.LanguageCode, &l.LinkedAt); err != nil {
+		if err := rows.Scan(&l.TelegramID, &l.PlayerID, &l.Username, &l.FirstName, &l.LastName, &l.Phone, &l.LanguageCode, &l.LinkedAt); err != nil {
 			return nil, err
 		}
 		links = append(links, l)

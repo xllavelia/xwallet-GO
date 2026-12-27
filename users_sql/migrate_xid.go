@@ -49,19 +49,6 @@ func SetXIdVerified(ctx context.Context, pool *pgxpool.Pool, playerID string, ve
 	return err
 }
 
-// MarkXIdVerifiedByTelegram issues xID after the user confirmed a code sent to
-// their linked Telegram chat. No admin action is needed.
-func MarkXIdVerifiedByTelegram(ctx context.Context, pool *pgxpool.Pool, playerID string) error {
-	_, err := pool.Exec(ctx, `
-		UPDATE users
-		SET xid_verified = TRUE,
-		    xid_verified_at = NOW(),
-		    xid_verify_method = 'telegram_bot'
-		WHERE player_id = $1;
-	`, playerID)
-	return err
-}
-
 type XIdSealInfo struct {
 	PlayerID    string `json:"playerId"`
 	XIdVerified bool   `json:"xidVerified"`
