@@ -18,35 +18,47 @@ type contextKey string
 const userContextKey contextKey = "authUser"
 
 type AuthenticatedUser struct {
-	PlayerID string
-	Username string
-	IsAdmin  bool
+	PlayerID  string
+	Username  string
+	IsAdmin   bool
+	SessionID string
 }
 
 type AuthStateLookup func(context.Context, string) (users_sql.AuthState, error)
 
 func RequireAuth(pool *pgxpool.Pool, next http.HandlerFunc) http.HandlerFunc {
-	return RequireAuthWithLookup(func(ctx context.Context, playerID string) (users_sql.AuthState, error) {
+	return requireAuthWithLookup(pool, func(ctx context.Context, playerID string) (users_sql.AuthState, error) {
 		return users_sql.GetAuthState(ctx, pool, playerID)
-	}, next)
+	}, false, next)
 }
 
 func RequireAuthAllowingBanned(pool *pgxpool.Pool, next http.HandlerFunc) http.HandlerFunc {
-	return requireAuthWithLookup(func(ctx context.Context, playerID string) (users_sql.AuthState, error) {
+	return requireAuthWithLookup(pool, func(ctx context.Context, playerID string) (users_sql.AuthState, error) {
 		return users_sql.GetAuthState(ctx, pool, playerID)
 	}, true, next)
 }
 
 func RequireAuthWithLookup(lookup AuthStateLookup, next http.HandlerFunc) http.HandlerFunc {
-	return requireAuthWithLookup(lookup, false, next)
+	return requireAuthWithLookup(nil, lookup, false, next)
 }
 
-func requireAuthWithLookup(lookup AuthStateLookup, allowBanned bool, next http.HandlerFunc) http.HandlerFunc {
+func requireAuthWithLookup(pool *pgxpool.Pool, lookup AuthStateLookup, allowBanned bool, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		playerID, ok := parsePlayerIDFromRequest(r)
+		playerID, sessionID, ok := parseClaimsFromRequest(r)
 		if !ok {
 			http.Error(w, "invalid or expired token", http.StatusUnauthorized)
 			return
+		}
+		if pool != nil && sessionID != "" {
+			active, err := users_sql.IsSessionActive(r.Context(), pool, sessionID)
+			if err != nil {
+				http.Error(w, "authentication service unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			if !active {
+				http.Error(w, "session revoked", http.StatusUnauthorized)
+				return
+			}
 		}
 		if lookup == nil {
 			http.Error(w, "authentication service unavailable", http.StatusServiceUnavailable)
@@ -68,9 +80,10 @@ func requireAuthWithLookup(lookup AuthStateLookup, allowBanned bool, next http.H
 		}
 
 		user := AuthenticatedUser{
-			PlayerID: playerID,
-			Username: state.Username,
-			IsAdmin:  state.IsAdmin,
+			PlayerID:  playerID,
+			Username:  state.Username,
+			IsAdmin:   state.IsAdmin,
+			SessionID: sessionID,
 		}
 		ctx := context.WithValue(r.Context(), userContextKey, user)
 		next(w, r.WithContext(ctx))
@@ -82,28 +95,34 @@ func UserFromContext(r *http.Request) (AuthenticatedUser, bool) {
 	return user, ok
 }
 
-func parsePlayerIDFromRequest(r *http.Request) (string, bool) {
+func parseClaimsFromRequest(r *http.Request) (string, string, bool) {
 	authHeader := r.Header.Get("Authorization")
 	if authHeader == "" || !strings.HasPrefix(authHeader, "Bearer ") {
-		return "", false
+		return "", "", false
 	}
 	tokenString := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
 	if tokenString == "" {
-		return "", false
+		return "", "", false
 	}
 
 	token, err := jwt.Parse(tokenString, func(t *jwt.Token) (interface{}, error) {
 		return jwtSecret(), nil
 	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithExpirationRequired())
 	if err != nil || !token.Valid {
-		return "", false
+		return "", "", false
 	}
 	claims, ok := token.Claims.(jwt.MapClaims)
 	if !ok {
-		return "", false
+		return "", "", false
 	}
 	playerID, _ := claims["playerId"].(string)
-	return playerID, playerID != ""
+	sessionID, _ := claims["sid"].(string)
+	return playerID, sessionID, playerID != ""
+}
+
+func parsePlayerIDFromRequest(r *http.Request) (string, bool) {
+	playerID, _, ok := parseClaimsFromRequest(r)
+	return playerID, ok
 }
 
 func parseTokenFromRequest(r *http.Request, pool *pgxpool.Pool) (AuthenticatedUser, bool) {

@@ -161,11 +161,17 @@ func main() {
 	if err := users_sql.MigrateXIdColumn(ctx, pool); err != nil {
 		log.Fatal("users xid_verified migration: ", err)
 	}
+	if err := users_sql.MigrateSessionsAndPIN(ctx, pool); err != nil {
+		log.Fatal("users sessions/pin migration: ", err)
+	}
 	if err := telegram.Migrate(ctx, pool); err != nil {
 		log.Fatal("telegram_links table: ", err)
 	}
 	if err := promo_sql.CreatePromoCodesTable(ctx, pool); err != nil {
 		log.Fatal("promo_codes table: ", err)
+	}
+	if err := promo_sql.MigratePromoV2(ctx, pool); err != nil {
+		log.Fatal("promo_codes v2 migration: ", err)
 	}
 	if err := user_vouchers_sql.CreateUserVouchersTable(ctx, pool); err != nil {
 		log.Fatal("user_vouchers table: ", err)
@@ -306,6 +312,12 @@ func main() {
 	http.HandleFunc("/auth/login", auth_http.WithCORS(auth_http.LoginHandler(pool)))
 	http.HandleFunc("/auth/generate-id", auth_http.WithCORS(auth_http.GenerateIDHandler(pool)))
 	http.HandleFunc("/auth/me", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.MeHandler(pool))))
+	http.HandleFunc("/auth/sessions", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.ListSessionsHandler(pool))))
+	http.HandleFunc("/auth/sessions/revoke-others", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RevokeOtherSessionsHandler(pool))))
+	http.HandleFunc("/auth/sessions/revoke", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RevokeSessionHandler(pool))))
+	http.HandleFunc("/auth/pin/status", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.PinStatusHandler(pool))))
+	http.HandleFunc("/auth/pin/set", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.SetPinHandler(pool))))
+	http.HandleFunc("/auth/pin/disable", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.DisablePinHandler(pool))))
 	http.HandleFunc("/xid/status", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.XIdStatusHandler(pool))))
 	http.HandleFunc("/telegram/webapp/verify", auth_http.WithCORS(auth_http.RequireAuth(pool, telegram.WebAppVerifyHandler(pool))))
 	http.HandleFunc("/telegram/oidc/config", auth_http.WithCORS(telegram.OIDCConfigHandler()))
@@ -323,7 +335,7 @@ func main() {
 	http.HandleFunc("/bankcards/search", auth_http.WithCORS(auth_http.RequireAuth(pool, bankcards_http.SearchHandler(pool))))
 	http.HandleFunc("/contacts/add", auth_http.WithCORS(auth_http.RequireAuth(pool, contacts_http.AddContactHandler(pool))))
 	http.HandleFunc("/contacts/list", auth_http.WithCORS(auth_http.RequireAuth(pool, contacts_http.ListContactsHandler(pool))))
-	http.HandleFunc("/transfers/send", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, transfer_http.SendTransferHandler(pool)))))
+	http.HandleFunc("/transfers/send", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, auth_http.RequirePIN(pool, transfer_http.SendTransferHandler(pool))))))
 	http.HandleFunc("/transfers/detail", auth_http.WithCORS(auth_http.RequireAuth(pool, transfer_http.GetTransferDetailHandler(pool))))
 	http.HandleFunc("/contacts/remove", auth_http.WithCORS(auth_http.RequireAuth(pool, contacts_http.RemoveContactHandler(pool))))
 	http.HandleFunc("/card", auth_http.WithCORS(auth_http.RequireAuth(pool, card_http.GetCardHandler(pool))))
@@ -365,6 +377,7 @@ func main() {
 	http.HandleFunc("/admin/users/delete", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(admin_http.DeleteUserHandler(pool)))))
 	http.HandleFunc("/admin/promos", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(admin_http.ListPromosHandler(pool)))))
 	http.HandleFunc("/admin/promos/create", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(admin_http.CreatePromoHandler(pool)))))
+	http.HandleFunc("/admin/promos/toggle", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(admin_http.TogglePromoHandler(pool)))))
 	http.HandleFunc("/admin/promos/delete", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(admin_http.DeletePromoHandler(pool)))))
 	http.HandleFunc("/savings", auth_http.WithCORS(auth_http.RequireAuth(pool, savings_http.GetSavingsHandler(pool))))
 	http.HandleFunc("/savings/deposit", auth_http.WithCORS(auth_http.RequireAuth(pool, savings_http.DepositHandler(pool))))
@@ -396,7 +409,7 @@ func main() {
 	http.HandleFunc("/p2p/merchant/status", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, p2p_http.MerchantStatusHandler(pool)))))
 	http.HandleFunc("/p2p/merchant/apply", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, p2p_http.BecomeMerchantHandler(pool)))))
 	http.HandleFunc("/p2p/merchant/withdraw", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, p2p_http.WithdrawDepositHandler(pool)))))
-	http.HandleFunc("/p2p/deals/create", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, p2p_http.CreateDealHandler(pool)))))
+	http.HandleFunc("/p2p/deals/create", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, auth_http.RequirePIN(pool, p2p_http.CreateDealHandler(pool))))))
 	http.HandleFunc("/p2p/deals/confirm", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, p2p_http.ConfirmDealHandler(pool)))))
 	http.HandleFunc("/p2p/deals/cancel", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, p2p_http.CancelDealHandler(pool)))))
 	http.HandleFunc("/p2p/deals/my", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, p2p_http.MyDealsHandler(pool)))))

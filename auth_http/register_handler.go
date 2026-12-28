@@ -118,7 +118,8 @@ func RegisterHandler(pool *pgxpool.Pool) http.HandlerFunc {
 			return
 		}
 
-		token, err := generateToken(user)
+		sid, _ := users_sql.CreateSession(r.Context(), pool, user.ID, strings.TrimSpace(r.Header.Get("X-Device-ID")), r.UserAgent(), clientIP(r))
+		token, err := generateTokenWithSession(user, sid)
 		if err != nil {
 			http.Error(w, "could not create session", http.StatusInternalServerError)
 			return

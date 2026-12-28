@@ -12,11 +12,17 @@ var ErrCodeNotFound = errors.New("promo code not found")
 func LookupCodeForUpdate(ctx context.Context, tx pgx.Tx, code string) (PromoCode, error) {
 	var p PromoCode
 	err := tx.QueryRow(ctx, `
-		SELECT id, code, reward_type, reward_value, reward_duration_days, max_uses, is_active, expires_at, created_at
+		SELECT id, code, reward_type, reward_value, reward_duration_days, max_uses, is_active, expires_at,
+		       COALESCE(require_xid, false), COALESCE(require_prime, false), COALESCE(only_new_users, false), COALESCE(min_trades, 0),
+		       created_at
 		FROM promo_codes
 		WHERE code = $1
 		FOR UPDATE;
-	`, code).Scan(&p.ID, &p.Code, &p.RewardType, &p.RewardValue, &p.RewardDurationDays, &p.MaxUses, &p.IsActive, &p.ExpiresAt, &p.CreatedAt)
+	`, code).Scan(
+		&p.ID, &p.Code, &p.RewardType, &p.RewardValue, &p.RewardDurationDays, &p.MaxUses, &p.IsActive, &p.ExpiresAt,
+		&p.RequireXId, &p.RequirePrime, &p.OnlyNewUsers, &p.MinTrades,
+		&p.CreatedAt,
+	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return PromoCode{}, ErrCodeNotFound

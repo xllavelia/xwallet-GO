@@ -47,7 +47,8 @@ func LoginHandler(pool *pgxpool.Pool) http.HandlerFunc {
 			return
 		}
 
-		if err := users_sql.UpdateUserDevice(r.Context(), pool, user.PlayerID, strings.TrimSpace(r.Header.Get("X-Device-ID"))); err != nil {
+		deviceID := strings.TrimSpace(r.Header.Get("X-Device-ID"))
+		if err := users_sql.UpdateUserDevice(r.Context(), pool, user.PlayerID, deviceID); err != nil {
 			if errors.Is(err, users_sql.ErrDeviceBanned) {
 				http.Error(w, "account or device banned", http.StatusForbidden)
 				return
@@ -56,7 +57,8 @@ func LoginHandler(pool *pgxpool.Pool) http.HandlerFunc {
 			return
 		}
 
-		token, err := generateToken(user)
+		sid, _ := users_sql.CreateSession(r.Context(), pool, user.ID, deviceID, r.UserAgent(), clientIP(r))
+		token, err := generateTokenWithSession(user, sid)
 		if err != nil {
 			http.Error(w, "could not create session", http.StatusInternalServerError)
 			return

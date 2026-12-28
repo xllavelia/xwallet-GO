@@ -121,6 +121,38 @@ func handlePromoRedeem(w http.ResponseWriter, r *http.Request, pool *pgxpool.Poo
 		http.Error(w, "this code has expired", http.StatusGone)
 		return
 	}
+	if promo.RequireXId {
+		var xidVerified bool
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(xid_verified, false) FROM users WHERE id = $1;`, userID).Scan(&xidVerified); err != nil || !xidVerified {
+			http.Error(w, "xID verification required for this promo code", http.StatusForbidden)
+			return
+		}
+	}
+	if promo.RequirePrime {
+		var hasPrime bool
+		_ = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM prime_subscriptions WHERE user_id = $1 AND tier IS NOT NULL AND expires_at > now());`, userID).Scan(&hasPrime)
+		if !hasPrime {
+			http.Error(w, "active Prime membership required for this code", http.StatusForbidden)
+			return
+		}
+	}
+	if promo.OnlyNewUsers {
+		var createdAt time.Time
+		if err := tx.QueryRow(ctx, `SELECT created_at FROM users WHERE id = $1;`, userID).Scan(&createdAt); err == nil {
+			if time.Since(createdAt) > 7*24*time.Hour {
+				http.Error(w, "this code is only for new users (registered within 7 days)", http.StatusForbidden)
+				return
+			}
+		}
+	}
+	if promo.MinTrades > 0 {
+		var closedTrades int
+		_ = tx.QueryRow(ctx, `SELECT COUNT(*) FROM positions WHERE user_id = $1 AND status = 'closed';`, userID).Scan(&closedTrades)
+		if closedTrades < promo.MinTrades {
+			http.Error(w, fmt.Sprintf("you need at least %d closed trades to use this code", promo.MinTrades), http.StatusForbidden)
+			return
+		}
+	}
 	if promo.MaxUses != nil {
 		count, err := promo_sql.CountRedemptions(ctx, tx, promo.ID)
 		if err != nil {

@@ -12,5 +12,9 @@ type PromoCode struct {
 	UsedCount          int        `json:"usedCount"`
 	IsActive           bool       `json:"isActive"`
 	ExpiresAt          *time.Time `json:"expiresAt"`
+	RequireXId         bool       `json:"requireXId"`
+	RequirePrime       bool       `json:"requirePrime"`
+	OnlyNewUsers       bool       `json:"onlyNewUsers"`
+	MinTrades          int        `json:"minTrades"`
 	CreatedAt          time.Time  `json:"createdAt"`
 }
