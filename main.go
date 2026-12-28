@@ -317,6 +317,7 @@ func main() {
 	http.HandleFunc("/auth/sessions/revoke", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RevokeSessionHandler(pool))))
 	http.HandleFunc("/auth/pin/status", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.PinStatusHandler(pool))))
 	http.HandleFunc("/auth/pin/set", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.SetPinHandler(pool))))
+	http.HandleFunc("/auth/pin/verify", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.VerifyPinHandler(pool))))
 	http.HandleFunc("/auth/pin/disable", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.DisablePinHandler(pool))))
 	http.HandleFunc("/xid/status", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.XIdStatusHandler(pool))))
 	http.HandleFunc("/telegram/webapp/verify", auth_http.WithCORS(auth_http.RequireAuth(pool, telegram.WebAppVerifyHandler(pool))))
