@@ -41,12 +41,26 @@ func SetXIdVerified(ctx context.Context, pool *pgxpool.Pool, playerID string, ve
 		`, playerID)
 		return err
 	}
-	_, err := pool.Exec(ctx, `
+	// A revoke is a real reset, not just a flag flip: the Telegram binding is
+	// removed as well, otherwise the same Telegram account stays attached and
+	// the xID status can be restored without a fresh verification.
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	if _, err := tx.Exec(ctx, `DELETE FROM telegram_links WHERE player_id = $1`, playerID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
 		UPDATE users
 		SET xid_verified = FALSE, xid_verified_at = NULL, xid_verify_method = ''
 		WHERE player_id = $1;
-	`, playerID)
-	return err
+	`, playerID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 type XIdSealInfo struct {
