@@ -141,7 +141,7 @@ func WebAppVerifyHandler(pool *pgxpool.Pool) http.HandlerFunc {
 		}
 		if err != nil {
 			log.Printf("telegram webapp verify failed for player %s: %v", authUser.PlayerID, err)
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Could not verify Telegram login"})
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Could not verify Telegram login: " + err.Error()})
 			return
 		}
 
