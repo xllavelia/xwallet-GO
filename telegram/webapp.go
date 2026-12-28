@@ -65,7 +65,17 @@ func initDataDebugSummary(raw string) string {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	return fmt.Sprintf("rawLen=%d; keys=%s; hasHash=%v; hasSignature=%v", len(raw), strings.Join(keys, ","), values.Has("hash"), values.Has("signature"))
+	botToken := strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN"))
+	return fmt.Sprintf(
+		"rawLen=%d; keys=%s; hasHash=%v; hasSignature=%v; authDate=%s; botId=%s; tokenFp=%s",
+		len(raw),
+		strings.Join(keys, ","),
+		values.Has("hash"),
+		values.Has("signature"),
+		values.Get("auth_date"),
+		webAppBotID(botToken),
+		botTokenFingerprint(botToken),
+	)
 }
 
 // WebAppVerifyHandler verifies xID for users who opened the app as a Telegram
@@ -110,11 +120,12 @@ func WebAppVerifyHandler(pool *pgxpool.Pool) http.HandlerFunc {
 			return
 		}
 		if err != nil {
-			log.Printf("telegram webapp verify: initData rejected for player %s: %v", authUser.PlayerID, err)
+			summary := initDataDebugSummary(body.InitData)
+			log.Printf("telegram webapp verify: initData rejected for player %s: %v (%s)", authUser.PlayerID, err, summary)
 			writeJSON(w, http.StatusUnauthorized, map[string]any{
-				"error":  "Telegram login could not be verified. Close and reopen Xavero from the bot.",
+				"error":  "Telegram login could not be verified. Close and reopen Xavero from the bot. [" + summary + "]",
 				"reason": "initdata_invalid",
-				"debug":  initDataDebugSummary(body.InitData),
+				"debug":  summary,
 			})
 			return
 		}
