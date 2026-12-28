@@ -114,33 +114,33 @@ func linkAndVerify(ctx context.Context, pool *pgxpool.Pool, playerID string, use
 		return ErrPlayerLinkedToAnother
 	}
 
+	var execErr error
 	if existingPlayer == playerID {
 		// Re-verification with the same Telegram account: refresh the profile.
-		_, err = tx.Exec(ctx, `
+		_, execErr = tx.Exec(ctx, `
 			UPDATE telegram_links
 			SET username = $2, first_name = $3, last_name = $4, phone = $5, updated_at = NOW()
 			WHERE telegram_id = $1
 		`, user.TelegramID, user.Username, user.FirstName, user.LastName, user.Phone)
 	} else {
 		// ON CONFLICT DO NOTHING keeps a concurrently created row of another player intact.
-		tag, execErr := tx.Exec(ctx, `
+		var tag pgconn.CommandTag
+		tag, execErr = tx.Exec(ctx, `
 			INSERT INTO telegram_links (telegram_id, player_id, username, first_name, last_name, phone, linked_at, updated_at)
 			VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW())
 			ON CONFLICT (telegram_id) DO NOTHING
 		`, user.TelegramID, playerID, user.Username, user.FirstName, user.LastName, user.Phone)
-		if execErr != nil {
-			err = execErr
-		} else if tag.RowsAffected() == 0 {
+		if execErr == nil && tag.RowsAffected() == 0 {
 			return ErrTelegramLinkedToAnother
 		}
 	}
-	if err != nil {
+	if execErr != nil {
 		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		if errors.As(execErr, &pgErr) && pgErr.Code == "23505" {
 			// Unique violation on telegram_links.player_id.
 			return ErrPlayerLinkedToAnother
 		}
-		return err
+		return execErr
 	}
 
 	if _, err := tx.Exec(ctx, `

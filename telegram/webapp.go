@@ -123,7 +123,7 @@ func WebAppVerifyHandler(pool *pgxpool.Pool) http.HandlerFunc {
 			summary := initDataDebugSummary(body.InitData)
 			log.Printf("telegram webapp verify: initData rejected for player %s: %v (%s)", authUser.PlayerID, err, summary)
 			writeJSON(w, http.StatusUnauthorized, map[string]any{
-				"error":  "Telegram login could not be verified. Close and reopen Xavero from the bot. [" + summary + "]",
+				"error":  "Telegram login could not be verified. Close and reopen Xavero from the bot.",
 				"reason": "initdata_invalid",
 				"debug":  summary,
 			})
@@ -141,7 +141,7 @@ func WebAppVerifyHandler(pool *pgxpool.Pool) http.HandlerFunc {
 		}
 		if err != nil {
 			log.Printf("telegram webapp verify failed for player %s: %v", authUser.PlayerID, err)
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Could not verify Telegram login: " + err.Error()})
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Could not verify Telegram login"})
 			return
 		}
 
