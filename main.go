@@ -24,6 +24,8 @@ import (
 	"xwallet-server/card_history_sql"
 	"xwallet-server/card_http"
 	"xwallet-server/card_sql"
+	"xwallet-server/chat_http"
+	"xwallet-server/chat_sql"
 	"xwallet-server/checks_http"
 	"xwallet-server/checks_sql"
 	"xwallet-server/commodities_http"
@@ -178,6 +180,10 @@ func main() {
 	if err := checks_sql.Migrate(ctx, pool); err != nil {
 		log.Fatal("drop_checks migration: ", err)
 	}
+	if err := chat_sql.Migrate(ctx, pool); err != nil {
+		log.Fatal("chat migration: ", err)
+	}
+	chatHub := chat_http.NewHub()
 	if err := user_vouchers_sql.CreateUserVouchersTable(ctx, pool); err != nil {
 		log.Fatal("user_vouchers table: ", err)
 	}
@@ -348,6 +354,19 @@ func main() {
 	http.HandleFunc("/checks/detail", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, checks_http.DetailHandler(pool)))))
 	http.HandleFunc("/checks/claim", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, checks_http.ClaimHandler(pool)))))
 	http.HandleFunc("/checks/cancel", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, checks_http.CancelHandler(pool)))))
+	http.HandleFunc("/chat/list", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, chat_http.ListHandler(pool, chatHub)))))
+	http.HandleFunc("/chat/messages", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, chat_http.MessagesHandler(pool, chatHub)))))
+	http.HandleFunc("/chat/send", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, chat_http.SendHandler(pool, chatHub)))))
+	http.HandleFunc("/chat/transfer", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, auth_http.RequirePIN(pool, chat_http.TransferHandler(pool, chatHub))))))
+	http.HandleFunc("/chat/request", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, chat_http.RequestHandler(pool, chatHub)))))
+	http.HandleFunc("/chat/request/pay", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, auth_http.RequirePIN(pool, chat_http.PayRequestHandler(pool, chatHub))))))
+	http.HandleFunc("/chat/check", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, auth_http.RequirePIN(pool, chat_http.SendCheckHandler(pool, chatHub))))))
+	http.HandleFunc("/chat/typing", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, chat_http.TypingHandler(pool, chatHub)))))
+	http.HandleFunc("/chat/react", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, chat_http.ReactHandler(pool, chatHub)))))
+	http.HandleFunc("/chat/delete", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, chat_http.DeleteHandler(pool, chatHub)))))
+	http.HandleFunc("/chat/peer-settings", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, chat_http.PeerSettingsHandler(pool)))))
+	http.HandleFunc("/chat/prefs", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, chat_http.PrefsHandler(pool)))))
+	http.HandleFunc("/chat/stream", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, chat_http.StreamHandler(pool, chatHub)))))
 	http.HandleFunc("/contacts/remove", auth_http.WithCORS(auth_http.RequireAuth(pool, contacts_http.RemoveContactHandler(pool))))
 	http.HandleFunc("/card", auth_http.WithCORS(auth_http.RequireAuth(pool, card_http.GetCardHandler(pool))))
 	http.HandleFunc("/tradecoin", auth_http.WithCORS(auth_http.RequireAuth(pool, card_http.TradeHandler(pool))))
