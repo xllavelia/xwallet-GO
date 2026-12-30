@@ -38,6 +38,8 @@ type activityEvent struct {
 	Asset  string         `json:"asset"`
 	At     time.Time      `json:"at"`
 	Facts  []activityFact `json:"facts"`
+	Badge  string         `json:"badge,omitempty"`
+	Status string         `json:"status,omitempty"`
 }
 
 type activityTicketPack struct {
@@ -124,7 +126,7 @@ func loadActivity(ctx context.Context, tx pgx.Tx, userID int) (activityResponse,
 	for _, load := range []func(context.Context, pgx.Tx, int, *activityResponse) error{
 		loadDailyActivity, loadBattlepassActivity, loadCaseActivity, loadQuestActivity,
 		loadTicketActivity, loadBetActivity, loadSlotsActivity, loadBlackjackActivity, loadPokerActivity, loadMarketActivity, loadVoucherActivity,
-		loadPromoActivity, loadSyncActivity, loadNftActivity,
+		loadPromoActivity, loadSyncActivity, loadNftActivity, loadChecksActivity,
 	} {
 		if err := load(ctx, tx, userID, &response); err != nil {
 			return activityResponse{}, err
@@ -808,6 +810,86 @@ func loadNftActivity(ctx context.Context, tx pgx.Tx, userID int, response *activ
 		return err
 	}
 	return nil
+}
+
+func loadChecksActivity(ctx context.Context, tx pgx.Tx, userID int, response *activityResponse) error {
+	if err := activityRows(ctx, tx, userID, `
+		SELECT id, code, total_amount::float8, per_claim_amount::float8, remaining_amount::float8,
+		       max_claims, claimed_count, target_player_id, require_xid, message, status,
+		       created_at, cancelled_at, refunded_amount::float8
+		FROM drop_checks
+		WHERE creator_id = $1;
+	`, func(rows pgx.Rows) error {
+		var id int64
+		var code, target, message, status string
+		var total, per, remaining, refunded float64
+		var maxClaims, claimedCount int
+		var requireXID bool
+		var createdAt time.Time
+		var cancelledAt *time.Time
+		if err := rows.Scan(
+			&id, &code, &total, &per, &remaining, &maxClaims, &claimedCount,
+			&target, &requireXID, &message, &status, &createdAt, &cancelledAt, &refunded,
+		); err != nil {
+			return err
+		}
+		facts := []activityFact{
+			activityFactFor("Check code", code),
+			activityFactFor("Total", fmt.Sprintf("$%.2f", total)),
+			activityFactFor("Per claim", fmt.Sprintf("$%.2f", per)),
+			activityFactFor("Claims", fmt.Sprintf("%d / %d", claimedCount, maxClaims)),
+			activityFactFor("Remaining", fmt.Sprintf("$%.2f", remaining)),
+			activityFactFor("Status", strings.ToUpper(status)),
+		}
+		if target != "" {
+			facts = append(facts, activityFactFor("Reserved for", "Player #"+target))
+		} else {
+			facts = append(facts, activityFactFor("Access", "Anyone with the link"))
+		}
+		if requireXID {
+			facts = append(facts, activityFactFor("Requirement", "Verified xID"))
+		}
+		if message != "" {
+			facts = append(facts, activityFactFor("Note", message))
+		}
+		issued := makeActivityEvent(fmt.Sprintf("check:%d:issue", id), "checks", "check_issue", "Check issued", "USD", -math.Abs(total), createdAt, facts...)
+		issued.Badge = code
+		issued.Status = strings.ToUpper(status)
+		response.Events = append(response.Events, issued)
+
+		if status == "cancelled" && cancelledAt != nil && refunded > 0 {
+			refund := makeActivityEvent(fmt.Sprintf("check:%d:refund", id), "checks", "check_refund", "Check refund", "USD", math.Abs(refunded), *cancelledAt,
+				activityFactFor("Check code", code), activityFactFor("Refunded", fmt.Sprintf("$%.2f", refunded)), activityFactFor("Status", "CANCELLED"))
+			refund.Badge = code
+			refund.Status = "REFUNDED"
+			response.Events = append(response.Events, refund)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	return activityRows(ctx, tx, userID, `
+		SELECT c.id, d.id, d.code, c.amount::float8, c.claimed_at, u.username, u.player_id
+		FROM drop_check_claims c
+		JOIN drop_checks d ON d.id = c.check_id
+		JOIN users u ON u.id = d.creator_id
+		WHERE c.user_id = $1;
+	`, func(rows pgx.Rows) error {
+		var claimID, checkID int64
+		var code, creatorUsername, creatorPlayerID string
+		var amount float64
+		var at time.Time
+		if err := rows.Scan(&claimID, &checkID, &code, &amount, &at, &creatorUsername, &creatorPlayerID); err != nil {
+			return err
+		}
+		claim := makeActivityEvent(fmt.Sprintf("check:%d:claim:%d", checkID, claimID), "checks", "check_claim", "Check claimed", "USD", math.Abs(amount), at,
+			activityFactFor("Check code", code), activityFactFor("From", "@"+creatorUsername+" · #"+creatorPlayerID),
+			activityFactFor("Amount", fmt.Sprintf("$%.2f", amount)))
+		claim.Badge = code
+		claim.Status = "CLAIMED"
+		response.Events = append(response.Events, claim)
+		return nil
+	})
 }
 
 func loadBlackjackActivity(ctx context.Context, tx pgx.Tx, userID int, response *activityResponse) error {

@@ -73,6 +73,8 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 			UNIQUE(check_id, user_id)
 		);
 		CREATE INDEX IF NOT EXISTS idx_drop_checks_creator ON drop_checks(creator_id);
+		ALTER TABLE drop_checks ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMP;
+		ALTER TABLE drop_checks ADD COLUMN IF NOT EXISTS refunded_amount NUMERIC(14, 2) NOT NULL DEFAULT 0;
 	`)
 	return err
 }
@@ -360,7 +362,7 @@ func CancelCheck(ctx context.Context, pool *pgxpool.Pool, code string, userID in
 		return 0, ErrCheckInactive
 	}
 
-	if _, err := tx.Exec(ctx, `UPDATE drop_checks SET status = 'cancelled', remaining_amount = 0 WHERE id = $1;`, id); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE drop_checks SET status = 'cancelled', remaining_amount = 0, cancelled_at = now(), refunded_amount = $2 WHERE id = $1;`, id, remaining); err != nil {
 		return 0, err
 	}
 	if remaining > 0 {

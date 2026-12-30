@@ -70,6 +70,23 @@ func ActiveHandler(pool *pgxpool.Pool) http.HandlerFunc {
 	}
 }
 
+// AllHandler — полный список объявлений для ленты новостей в Community.
+// Не читает и не меняет announcement_dismissals, поэтому не влияет на статистику.
+func AllHandler(pool *pgxpool.Pool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		items, err := announcements_sql.ListAll(r.Context(), pool)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "could not load announcements")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	}
+}
+
 type dismissRequest struct {
 	ID int64 `json:"id"`
 }

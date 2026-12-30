@@ -86,6 +86,30 @@ func ListActiveForUser(ctx context.Context, pool *pgxpool.Pool, userID int) ([]A
 	return result, rows.Err()
 }
 
+// ListAll возвращает все объявления без учёта закрытий пользователями.
+// Используется для архива новостей в Community: просмотр не влияет на статистику.
+func ListAll(ctx context.Context, pool *pgxpool.Pool) ([]Announcement, error) {
+	rows, err := pool.Query(ctx, `
+		SELECT id, title, body, created_at
+		FROM announcements
+		ORDER BY created_at DESC, id DESC;
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	result := []Announcement{}
+	for rows.Next() {
+		var a Announcement
+		if err := rows.Scan(&a.ID, &a.Title, &a.Body, &a.CreatedAt); err != nil {
+			return nil, err
+		}
+		result = append(result, a)
+	}
+	return result, rows.Err()
+}
+
 // Dismiss идемпотентно отмечает новость закрытой для пользователя.
 // Повторное закрытие уже закрытой новости не ошибка; несуществующий id — ErrNotFound.
 func Dismiss(ctx context.Context, pool *pgxpool.Pool, userID int, announcementID int64) error {
