@@ -24,6 +24,8 @@ import (
 	"xwallet-server/card_history_sql"
 	"xwallet-server/card_http"
 	"xwallet-server/card_sql"
+	"xwallet-server/checks_http"
+	"xwallet-server/checks_sql"
 	"xwallet-server/commodities_http"
 	"xwallet-server/commodities_sql"
 	"xwallet-server/commodityoracle"
@@ -172,6 +174,9 @@ func main() {
 	}
 	if err := promo_sql.MigratePromoV2(ctx, pool); err != nil {
 		log.Fatal("promo_codes v2 migration: ", err)
+	}
+	if err := checks_sql.Migrate(ctx, pool); err != nil {
+		log.Fatal("drop_checks migration: ", err)
 	}
 	if err := user_vouchers_sql.CreateUserVouchersTable(ctx, pool); err != nil {
 		log.Fatal("user_vouchers table: ", err)
@@ -338,6 +343,11 @@ func main() {
 	http.HandleFunc("/contacts/list", auth_http.WithCORS(auth_http.RequireAuth(pool, contacts_http.ListContactsHandler(pool))))
 	http.HandleFunc("/transfers/send", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, auth_http.RequirePIN(pool, transfer_http.SendTransferHandler(pool))))))
 	http.HandleFunc("/transfers/detail", auth_http.WithCORS(auth_http.RequireAuth(pool, transfer_http.GetTransferDetailHandler(pool))))
+	http.HandleFunc("/checks/create", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, auth_http.RequirePIN(pool, checks_http.CreateHandler(pool))))))
+	http.HandleFunc("/checks/my", auth_http.WithCORS(auth_http.RequireAuth(pool, checks_http.MyHandler(pool))))
+	http.HandleFunc("/checks/detail", auth_http.WithCORS(auth_http.RequireAuth(pool, checks_http.DetailHandler(pool))))
+	http.HandleFunc("/checks/claim", auth_http.WithCORS(auth_http.RequireAuth(pool, checks_http.ClaimHandler(pool))))
+	http.HandleFunc("/checks/cancel", auth_http.WithCORS(auth_http.RequireAuth(pool, checks_http.CancelHandler(pool))))
 	http.HandleFunc("/contacts/remove", auth_http.WithCORS(auth_http.RequireAuth(pool, contacts_http.RemoveContactHandler(pool))))
 	http.HandleFunc("/card", auth_http.WithCORS(auth_http.RequireAuth(pool, card_http.GetCardHandler(pool))))
 	http.HandleFunc("/tradecoin", auth_http.WithCORS(auth_http.RequireAuth(pool, card_http.TradeHandler(pool))))
