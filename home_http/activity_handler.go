@@ -126,7 +126,7 @@ func loadActivity(ctx context.Context, tx pgx.Tx, userID int) (activityResponse,
 	for _, load := range []func(context.Context, pgx.Tx, int, *activityResponse) error{
 		loadDailyActivity, loadBattlepassActivity, loadCaseActivity, loadQuestActivity,
 		loadTicketActivity, loadBetActivity, loadSlotsActivity, loadBlackjackActivity, loadPokerActivity, loadMarketActivity, loadVoucherActivity,
-		loadPromoActivity, loadSyncActivity, loadNftActivity, loadChecksActivity,
+		loadPromoActivity, loadSyncActivity, loadNftActivity, loadChecksActivity, loadSealedActivity,
 	} {
 		if err := load(ctx, tx, userID, &response); err != nil {
 			return activityResponse{}, err
@@ -660,6 +660,54 @@ func loadPromoActivity(ctx context.Context, tx pgx.Tx, userID int, response *act
 		response.Events = append(response.Events, makeActivityEvent(
 			fmt.Sprintf("promo:redeem:%d", id), "promocode", "promo_redeem", title, asset, amount, at,
 			activityFactFor("Code", code), activityFactFor("Reward", rewardType)))
+		return nil
+	})
+}
+
+func loadSealedActivity(ctx context.Context, tx pgx.Tx, userID int, response *activityResponse) error {
+	return activityRows(ctx, tx, userID, `
+		SELECT e.id, e.code, e.sender_id, COALESCE(e.recipient_id, 0), e.is_admin_drop, e.signature,
+		       e.rewards_json::text, COALESCE(e.opened_at, e.created_at)
+		FROM sealed_envelopes e
+		WHERE e.sender_id = $1 OR e.recipient_id = $1
+		   OR EXISTS(SELECT 1 FROM sealed_claims c WHERE c.envelope_id = e.id AND c.user_id = $1)
+		ORDER BY e.created_at DESC
+		LIMIT 40;
+	`, func(rows pgx.Rows) error {
+		var id, recipientID int
+		var senderID *int
+		var isAdmin bool
+		var code, sig, raw string
+		var at time.Time
+		if err := rows.Scan(&id, &code, &senderID, &recipientID, &isAdmin, &sig, &raw, &at); err != nil {
+			return err
+		}
+		var rewards []struct {
+			Type   string  `json:"type"`
+			Label  string  `json:"label"`
+			Amount float64 `json:"amount"`
+		}
+		_ = json.Unmarshal([]byte(raw), &rewards)
+		isSent := senderID != nil && *senderID == userID && recipientID != userID
+		title := "Sealed · " + code
+		if isAdmin {
+			title = "Official Sealed Drop"
+		} else if isSent {
+			title = "Sealed sent · " + code
+		}
+		facts := []activityFact{activityFactFor("Code", code)}
+		if sig != "" {
+			facts = append(facts, activityFactFor("Note", sig))
+		}
+		for _, r := range rewards {
+			lbl := r.Label
+			if lbl == "" {
+				lbl = r.Type
+			}
+			facts = append(facts, activityFactFor("Reward", lbl))
+		}
+		response.Events = append(response.Events, makeActivityEvent(
+			fmt.Sprintf("sealed:%d:%v", id, isSent), "sealed", "sealed_envelope", title, "envelope", float64(len(rewards)), at, facts...))
 		return nil
 	})
 }

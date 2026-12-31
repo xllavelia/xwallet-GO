@@ -72,6 +72,8 @@ import (
 	"xwallet-server/rocket_sql"
 	"xwallet-server/savings_http"
 	"xwallet-server/savings_sql"
+	"xwallet-server/sealed_http"
+	"xwallet-server/sealed_sql"
 	"xwallet-server/slots_http"
 	"xwallet-server/slots_sql"
 	"xwallet-server/stockoracle"
@@ -182,6 +184,9 @@ func main() {
 	}
 	if err := chat_sql.Migrate(ctx, pool); err != nil {
 		log.Fatal("chat migration: ", err)
+	}
+	if err := sealed_sql.Migrate(ctx, pool); err != nil {
+		log.Fatal("sealed_envelopes migration: ", err)
 	}
 	chatHub := chat_http.NewHub()
 	if err := user_vouchers_sql.CreateUserVouchersTable(ctx, pool); err != nil {
@@ -367,6 +372,14 @@ func main() {
 	http.HandleFunc("/chat/peer-settings", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, chat_http.PeerSettingsHandler(pool)))))
 	http.HandleFunc("/chat/prefs", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, chat_http.PrefsHandler(pool)))))
 	http.HandleFunc("/chat/stream", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, chat_http.StreamHandler(pool, chatHub)))))
+	http.HandleFunc("/sealed/inventory", auth_http.WithCORS(auth_http.RequireAuth(pool, sealed_http.InventoryHandler(pool))))
+	http.HandleFunc("/sealed/send", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireXId(pool, auth_http.RequirePIN(pool, sealed_http.SendHandler(pool))))))
+	http.HandleFunc("/sealed/pending", auth_http.WithCORS(auth_http.RequireAuth(pool, sealed_http.PendingHandler(pool))))
+	http.HandleFunc("/sealed/open", auth_http.WithCORS(auth_http.RequireAuth(pool, sealed_http.OpenHandler(pool))))
+	http.HandleFunc("/sealed/history", auth_http.WithCORS(auth_http.RequireAuth(pool, sealed_http.HistoryHandler(pool))))
+	http.HandleFunc("/admin/sealed/create", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(sealed_http.AdminCreateHandler(pool)))))
+	http.HandleFunc("/admin/sealed/list", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(sealed_http.AdminListHandler(pool)))))
+	http.HandleFunc("/admin/sealed/delete", auth_http.WithCORS(auth_http.RequireAuth(pool, auth_http.RequireAdmin(sealed_http.AdminDeleteHandler(pool)))))
 	http.HandleFunc("/contacts/remove", auth_http.WithCORS(auth_http.RequireAuth(pool, contacts_http.RemoveContactHandler(pool))))
 	http.HandleFunc("/card", auth_http.WithCORS(auth_http.RequireAuth(pool, card_http.GetCardHandler(pool))))
 	http.HandleFunc("/tradecoin", auth_http.WithCORS(auth_http.RequireAuth(pool, card_http.TradeHandler(pool))))
